@@ -452,7 +452,10 @@ fn apply(handle: &AppHandle, label: &str) {
 
     if actions.show {
         #[cfg(target_os = "macos")]
-        if label == crate::consts::MAIN_WINDOW_LABEL {
+        if matches!(
+            label,
+            crate::consts::MAIN_WINDOW_LABEL | crate::consts::FIRST_RUN_WINDOW_LABEL
+        ) {
             crate::utils::dock::macos::show_dock_icon();
         }
 

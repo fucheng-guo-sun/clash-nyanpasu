@@ -337,7 +337,7 @@ pub fn on_first_run_dismissed(app: &AppHandle);
 交互：
 
 - 未勾选时「同意并继续」禁用；点击后按钮进入加载态（`useLockFn`），成功后窗口由后端关闭，前端不自行关窗。
-- 失败：卡片内显示错误（`first_run_notice_accept_failed`），不关窗；`StaleRevision` → 重新拉取状态并取消勾选。
+- 失败：卡片内显示本地化错误（`first_run_notice_accept_failed`），原始错误仅记录日志，不关窗；`StaleRevision` → 重新拉取状态并取消勾选。
 - 「不同意并退出」直接调 `quitApplication`，不再二次确认（按钮文字已说明后果）。
 - 首次设置窗口不挂 `DeepLinkImport`（`__root.tsx` 已按 label `main` 限定，保持不变）。
 - 组件遵守：不写嵌套三元（channel/frontend）；只用 `@nyanpasu/ui`（`Checkbox`、`Button`、`EmptyState`、`Dialog`）；`data-slot` 用 kebab-case 语义名（`typescript.md:95-114`）。
@@ -359,7 +359,7 @@ pub fn on_first_run_dismissed(app: &AppHandle);
 | `first_run_notice_accept`              | 同意并继续                                                                             | Agree and continue                                                                                                                      |
 | `first_run_notice_decline`             | 不同意并退出                                                                           | Disagree and quit                                                                                                                       |
 | `first_run_notice_close_hint`          | 关闭此窗口将退出 Clash Nyanpasu                                                        | Closing this window quits Clash Nyanpasu                                                                                                |
-| `first_run_notice_accept_failed`       | 保存失败：{error}                                                                      | Couldn't save your choice: {error}                                                                                                      |
+| `first_run_notice_accept_failed`       | 保存失败，请重试。                                                                     | Couldn't save your choice. Try again.                                                                                                   |
 | `first_run_gate_browser`               | 请先在桌面端完成首次设置                                                               | Finish the first-run setup in the desktop app first                                                                                     |
 | `first_run_gate_desktop_action`        | 继续首次设置                                                                           | Continue setup                                                                                                                          |
 | `settings_about_usage_notice_title`    | 使用须知                                                                               | Usage notice                                                                                                                            |
