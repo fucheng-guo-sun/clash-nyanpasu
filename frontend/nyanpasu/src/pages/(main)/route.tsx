@@ -1,10 +1,14 @@
+import { useState } from 'react'
 import ContextMenuProvider from '@/components/providers/context-menu-provider'
 import NyanpasuUpdateProvider from '@/components/providers/nyanpasu-update-provider'
 import { AnimatedOutletPreset } from '@/components/router/animated-outlet'
+import { useDeepLinkImport } from '@/hooks/use-deep-link-import'
 import { useIsMobile } from '@nyanpasu/hooks'
+import { createWindowAdapter } from '@nyanpasu/platform'
 import { cn } from '@nyanpasu/utils'
 import packageJson from '@root/package.json'
 import { createFileRoute } from '@tanstack/react-router'
+import { FirstRunGate } from './_modules/first-run-gate'
 import Header from './_modules/header'
 import { DefaultNavbar, MobileNavbarDock } from './_modules/navbar'
 
@@ -34,11 +38,26 @@ const AppContent = () => {
 }
 
 function RouteComponent() {
+  return (
+    <FirstRunGate>
+      <MainLayout />
+    </FirstRunGate>
+  )
+}
+
+function DeepLinkImport() {
+  useDeepLinkImport()
+  return null
+}
+
+function MainLayout() {
+  const [appWindow] = useState(createWindowAdapter)
   const isMobile = useIsMobile()
 
   return (
     <NyanpasuUpdateProvider>
       <ContextMenuProvider>
+        {appWindow?.label() === 'main' && <DeepLinkImport />}
         <div
           className={cn(
             'flex max-h-dvh min-h-dvh flex-col overflow-hidden',

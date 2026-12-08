@@ -8,7 +8,10 @@ export function useFirstRunStatus() {
 
 export function useUsageNoticeRequired() {
   const api = useQueryApi()
-  return useQuery(api.queries.getUsageNoticeRequired())
+  return useQuery({
+    ...api.queries.getUsageNoticeRequired(),
+    refetchInterval: (query) => (query.state.data === true ? 2000 : false),
+  })
 }
 
 export function useAcceptUsageNotice() {
