@@ -36,6 +36,7 @@ pub mod core_lifecycle;
 pub mod effects;
 mod error;
 mod event_sink;
+pub mod first_run;
 pub mod frontend_events;
 mod geo_mode;
 #[cfg(test)]
@@ -1495,6 +1496,17 @@ impl NyanpasuClient {
 
     /// [`Self::patch_app_config`] on behalf of `attribution`.
     pub(crate) async fn patch_app_config_for(
+        &self,
+        patch: NyanpasuAppConfigPatch,
+        attribution: crate::state::mutation::ports::Attribution,
+    ) -> Result<nyanpasu_runtime_values::runtime::MutationOutcome<()>> {
+        if patch.first_run.is_some() {
+            return Err(ClientError::FirstRunRequiresDedicatedCommand);
+        }
+        self.commit_app_config_patch_for(patch, attribution).await
+    }
+
+    async fn commit_app_config_patch_for(
         &self,
         patch: NyanpasuAppConfigPatch,
         attribution: crate::state::mutation::ports::Attribution,
