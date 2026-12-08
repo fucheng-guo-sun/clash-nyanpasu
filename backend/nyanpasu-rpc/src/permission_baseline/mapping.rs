@@ -34,8 +34,8 @@ const SCOPES: [&str; 7] = [
     "system",
     "remote_admin",
 ];
-/// The one command any resolved caller could invoke without holding its scope.
-const SELF_INSPECTION: &str = "rpc_describe";
+/// Reviewed commands any resolved caller may invoke without holding a scope.
+const SELF_INSPECTION: &[&str] = &["get_usage_notice_required", "rpc_describe"];
 /// Initial budget of command-level `access =` exceptions (design section 3.3).
 const MAX_OVERRIDES: usize = 9;
 const ROLES: [Role; 5] = [
@@ -115,7 +115,8 @@ fn scope_admits(
 ) -> bool {
     let Some(scopes) = caller else { return false };
     row.targets.contains(&snake(transport))
-        && ((kind == Kind::Command && name == SELF_INSPECTION) || scopes.contains(row.scope))
+        && ((kind == Kind::Command && SELF_INSPECTION.contains(&name))
+            || scopes.contains(row.scope))
 }
 
 fn mapping() -> BTreeMap<(Kind, String), Mapped> {
@@ -401,7 +402,7 @@ fn meta_and_remote_keep_their_boundaries() {
         .filter(|(_, mapped)| mapped.permission.resource == Resource::Meta)
         .map(|((_, name), _)| name.as_str())
         .collect();
-    assert_eq!(meta, ["rpc_describe"]);
+    assert_eq!(meta, ["get_usage_notice_required", "rpc_describe"]);
     for ((_, name), mapped) in &mapping {
         if mapped.permission.resource == Resource::Remote {
             assert!(!mapped.targets.contains(&snake(RpcTarget::Http)), "{name}");

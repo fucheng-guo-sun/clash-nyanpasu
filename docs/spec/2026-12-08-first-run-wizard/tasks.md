@@ -64,11 +64,11 @@ B4 与 F1 可并行开发；F1 在 B4 合入前用 mock 查询完成浏览器测
 - **文件**：
   - `backend/nyanpasu-rpc/src/commands/settings/first_run.rs`（新：`get_first_run_status`，`#[rpc(query)]`）与 `settings/mod.rs`
   - `backend/nyanpasu-rpc/src/commands/meta/`（D-19：`get_usage_notice_required`，`#[rpc(query)]`）；同步更新 `docs/development/rpc.md` 的 meta 资源说明
-  - `backend/tauri/src/ipc/settings/first_run.rs`（新：`accept_usage_notice`，`#[rpc(privacy, capabilities(window), expose = [])]`）与 `ipc/settings/mod.rs`
+  - `backend/tauri/src/ipc/settings/first_run.rs`（新：`accept_usage_notice`，`#[rpc(privacy, expose = [])]`）与 `ipc/settings/mod.rs`
   - `backend/tauri/src/specta_export.rs`（query / mutation 登记）
   - `frontend/query/src/ipc/use-first-run.ts`（新：`useFirstRunStatus`、`useAcceptUsageNotice`、`useUsageNoticeRequired`）与导出
   - 生成：`frontend/rpc/src/{rpc,tauri}-bindings.ts`、`frontend/query/src/query-bindings.ts`、资源表、能力清单、`nyanpasu-rpc/tests/fixtures/permission-baseline.txt`
-- **要点**：design §5。本卡里 `accept_usage_notice` 提交后暂不切窗口（`enter_main_window` 由 B4 接入），保证本卡可独立合入；错误映射保留 `StaleRevision` 的结构。
+- **要点**：design §5。`accept_usage_notice` 仅提交接受记录、不需要 Window capability；前端在 B4 + F1 通过现有 `create_main_window` 切窗（D-20，msg#6077），保证本卡可独立合入；错误映射保留 `StaleRevision` 的结构。
 - **验收**：
   1. 绑定中出现 `getFirstRunStatus`（query）与 `acceptUsageNotice`（mutation）；权限基线与绑定新鲜度测试通过。
   2. `get_first_run_status` 经 http 与 local 两种传输可读；`accept_usage_notice` 不在 HTTP 资源表中；`get_usage_notice_required` 可由没有 `settings:read` 的调用方读取，覆盖桌面 / 独立 server 两种宿主（D-19）。
@@ -84,9 +84,8 @@ B4 与 F1 可并行开发；F1 在 B4 合入前用 mock 查询完成浏览器测
   - `backend/tauri/src/desktop/first_run.rs`（新：`EntryTrigger`、`EntryWindow`、`entry_window`、`open_app_entry`、`enter_main_window`、`on_first_run_dismissed`）与 `desktop/mod.rs`
   - 调用点改为 `open_app_entry`：`utils/resolve.rs:52-61`、`desktop/deep_link.rs:67-74`（`show_main_window`）、`adapters/hotkey.rs:195-203`、`core/tray/mod.rs:623`、`:673`、`ipc/system/window.rs:34-39`、`lib.rs:600-606`
   - `backend/tauri/src/window/manager.rs:452-456`（macOS Dock 条件加上首次设置窗口）
-  - `backend/tauri/src/ipc/settings/first_run.rs`（接入 `enter_main_window`）
   - `backend/tauri/capabilities/main.json:5`（`windows` 列表加入 `first-run`，否则新窗口无 IPC 权限）
-- **要点**：design §6；顺序：提交 → 开主窗口 → 关首次设置窗口；`on_first_run_dismissed` 读提交后的快照，仍待确认才走 `quit_application` 的退出路径；静默启动只在已同意时生效。D-20：主窗口打开失败时保留首次设置窗口并返回结构化错误，已提交的接受记录不回滚；窗口此后关闭不退出应用。
+- **要点**：design §6；顺序：提交 → 开主窗口 → 关首次设置窗口；`on_first_run_dismissed` 读提交后的快照，仍待确认才走 `quit_application` 的退出路径；静默启动只在已同意时生效。D-20（msg#6077）：前端在接受提交成功后调用现有 `create_main_window` 闸门；开窗失败时保留首次设置窗口，已提交的接受记录不回滚，前端单独提示开窗失败并仅重试闸门；窗口此后关闭不退出应用。
 - **验收**：
   1. 单元测试：`entry_window` 覆盖 design §6.2 决策表全部行。
   2. 实机走查（临时配置目录，Windows 必做，macOS / Linux 有条件则做）：design §1.3 成功判据 1-6 逐条通过，记录结果。

@@ -27,6 +27,12 @@ export function createRpcClient(
         undefined,
         options,
       ),
+    /**
+     *  Whether this host requires desktop first-run setup before mounting its GUI.
+     *  The separate server has no such gate; this reveals no acceptance metadata.
+     */
+    getUsageNoticeRequired: (options?: InvokeOptions) =>
+      __RPC_INVOKE<boolean>('get_usage_notice_required', undefined, options),
     getHttpServerStatus: (options?: InvokeOptions) =>
       __RPC_INVOKE<HttpServerStatus_Serialize>(
         'get_http_server_status',
@@ -344,6 +350,12 @@ export function createRpcClient(
     getAppSettings: (options?: InvokeOptions) =>
       __RPC_INVOKE<ApplicationSettings_Serialize>(
         'get_app_settings',
+        undefined,
+        options,
+      ),
+    getFirstRunStatus: (options?: InvokeOptions) =>
+      __RPC_INVOKE<FirstRunStatus_Serialize>(
+        'get_first_run_status',
         undefined,
         options,
       ),
@@ -816,6 +828,16 @@ export function createRpcClient(
       __RPC_INVOKE<RpcUnitMutationOutcome_Serialize>(
         'set_release_channel',
         { channel },
+        options,
+      ),
+    acceptUsageNotice: (
+      revision: NoticeRevision,
+      language: I18nLanguage_Deserialize,
+      options?: InvokeOptions,
+    ) =>
+      __RPC_INVOKE<RpcUnitMutationOutcome_Serialize>(
+        'accept_usage_notice',
+        { revision, language },
         options,
       ),
     checkAppUpdate: (options?: InvokeOptions) =>
@@ -1715,6 +1737,13 @@ export const HTTP_COMMANDS = [
     sensitive: false,
   },
   {
+    name: 'get_usage_notice_required',
+    namespace: 'meta',
+    permission: { resource: 'meta', access: 'read' },
+    effect: 'query',
+    sensitive: false,
+  },
+  {
     name: 'read_profile_file',
     namespace: 'profile.content',
     permission: { resource: 'profile', access: 'read' },
@@ -2139,6 +2168,13 @@ export const HTTP_COMMANDS = [
     namespace: 'settings.clash',
     permission: { resource: 'settings', access: 'write' },
     effect: 'mutation',
+    sensitive: false,
+  },
+  {
+    name: 'get_first_run_status',
+    namespace: 'settings.first_run',
+    permission: { resource: 'settings', access: 'read' },
+    effect: 'query',
     sensitive: false,
   },
   {
@@ -6471,6 +6507,12 @@ export type Filter_Serialize = {
   text: string | null
 }
 
+export type FirstRunCommandError = {
+  kind: 'stale_revision'
+  shown: NoticeRevision
+  current: NoticeRevision
+}
+
 export type FirstRunState = FirstRunState_Serialize | FirstRunState_Deserialize
 
 export type FirstRunState_Deserialize = {
@@ -6481,6 +6523,17 @@ export type FirstRunState_Deserialize = {
 export type FirstRunState_Serialize = {
   /**  `None`: never accepted on this installation. */
   notice?: NoticeAcceptance_Serialize
+}
+
+export type FirstRunStatus =
+  FirstRunStatus_Serialize | FirstRunStatus_Deserialize
+
+export type FirstRunStatus_Deserialize = {
+  notice: NoticeStatus_Deserialize
+}
+
+export type FirstRunStatus_Serialize = {
+  notice: NoticeStatus_Serialize
 }
 
 /**
@@ -7005,6 +7058,7 @@ export type IpcErrorKind_Deserialize =
   | { domain: 'clash_read'; error: ClashReadError }
   | { domain: 'core_log_read'; error: CoreLogReadError }
   | { domain: 'profile_sync_read'; error: ProfileSyncReadError }
+  | { domain: 'first_run'; error: FirstRunCommandError }
   /**  Exhaustive public classification for redacted responses. */
   | { domain: 'public'; error: PublicFailure_Deserialize }
 
@@ -7024,6 +7078,7 @@ export type IpcErrorKind_Serialize =
   | { domain: 'clash_read'; error: ClashReadError }
   | { domain: 'core_log_read'; error: CoreLogReadError }
   | { domain: 'profile_sync_read'; error: ProfileSyncReadError }
+  | { domain: 'first_run'; error: FirstRunCommandError }
   /**  Exhaustive public classification for redacted responses. */
   | { domain: 'public'; error: PublicFailure_Serialize }
 
@@ -8201,6 +8256,24 @@ export type NoticeAcceptance_Serialize = {
 
 /**  Revision of the usage notice text. Raised only for a substantive change. */
 export type NoticeRevision = number
+
+export type NoticeStatus = NoticeStatus_Serialize | NoticeStatus_Deserialize
+
+export type NoticeStatus_Deserialize =
+  | { kind: 'accepted'; revision: NoticeRevision; accepted_at: string }
+  | {
+      kind: 'required'
+      revision: NoticeRevision
+      previous?: NoticeRevision | null
+    }
+
+export type NoticeStatus_Serialize =
+  | { kind: 'accepted'; revision: NoticeRevision; accepted_at: string }
+  | {
+      kind: 'required'
+      revision: NoticeRevision
+      previous: NoticeRevision | null
+    }
 
 /**  `application.yaml` schema. */
 export type NyanpasuAppConfig =
@@ -10840,6 +10913,7 @@ export type PublicFailure_Deserialize =
   | { domain: 'clash_read'; error: PublicClashReadError }
   | { domain: 'core_log_read'; error: PublicCoreLogReadError }
   | { domain: 'profile_sync_read'; error: PublicProfileSyncReadError }
+  | { domain: 'first_run'; error: FirstRunCommandError }
   | {
       domain: 'core'
       error: {
@@ -10861,6 +10935,7 @@ export type PublicFailure_Serialize =
   | { domain: 'clash_read'; error: PublicClashReadError }
   | { domain: 'core_log_read'; error: PublicCoreLogReadError }
   | { domain: 'profile_sync_read'; error: PublicProfileSyncReadError }
+  | { domain: 'first_run'; error: FirstRunCommandError }
   | {
       domain: 'core'
       error: {
@@ -11557,7 +11632,7 @@ export type ReportRequest_Serialize = {
 export type Resource =
   /**  Application and core logs. */
   | 'logs'
-  /**  Capability discovery: `rpc_describe`, which every resolved caller may call. */
+  /**  Capability discovery and the GUI entry-gate signal. */
   | 'meta'
   /**  Stored profile definitions, subscriptions, chains and the proxy group layout. */
   | 'profile'
