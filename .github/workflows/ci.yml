@@ -105,8 +105,7 @@ jobs:
       - name: Rust
         if: env.BACKEND == 'true' || (startsWith(matrix.targets.os, 'ubuntu-') && env.SCRIPTS == 'true')
         run: |
-          rustup toolchain install nightly --profile minimal --no-self-update
-          rustup default nightly
+          rustup toolchain install --profile minimal --no-self-update
           rustup component add clippy rustfmt
           rustc --version
           cargo --version
