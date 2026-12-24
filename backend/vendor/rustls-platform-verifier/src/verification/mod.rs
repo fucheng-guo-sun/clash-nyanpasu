@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 #[cfg(all(
     any(unix, target_arch = "wasm32"),
-    not(target_os = "android"),
     not(target_vendor = "apple"),
 ))]
+#[cfg_attr(target_os = "android", allow(dead_code))]
 mod others;
 
 #[cfg(all(
@@ -25,7 +25,10 @@ pub use apple::Verifier;
 pub(crate) mod android;
 
 #[cfg(target_os = "android")]
-pub use android::Verifier;
+mod android_select;
+
+#[cfg(target_os = "android")]
+pub use android_select::Verifier;
 
 #[cfg(windows)]
 mod windows;

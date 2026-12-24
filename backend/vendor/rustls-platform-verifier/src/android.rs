@@ -84,6 +84,11 @@ pub(super) struct GlobalContext {
     loader: Global<JClassLoader<'static>>,
 }
 
+/// Whether one of the `init_*` functions registered a JVM.
+pub(crate) fn is_initialized() -> bool {
+    GLOBAL.get().is_some()
+}
+
 fn global() -> &'static GlobalStorage {
     GLOBAL
         .get()

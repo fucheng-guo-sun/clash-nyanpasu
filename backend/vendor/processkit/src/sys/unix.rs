@@ -23,6 +23,29 @@ use crate::sys::pgroup::ProcessGroup;
 #[cfg(feature = "stats")]
 use crate::sys::{ProcIdentity, ProcMetrics};
 
+/// Has the kernel `SIGKILL` the child when the spawning thread dies, as the Linux backend does.
+#[cfg(target_os = "android")]
+fn arm_pdeathsig(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt as _;
+
+    let spawner_pid = std::process::id();
+    let arm = move || {
+        // SAFETY: prctl, getppid and _exit are async-signal-safe.
+        unsafe {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // The parent may have died before the signal was armed.
+            if libc::getppid() as u32 != spawner_pid {
+                libc::_exit(0);
+            }
+        }
+        Ok(())
+    };
+    // SAFETY: the hook runs between fork and exec and only calls async-signal-safe functions.
+    unsafe { cmd.as_std_mut().pre_exec(arm) };
+}
+
 pub(crate) struct Job {
     group: ProcessGroup,
 }
@@ -48,6 +71,11 @@ impl Job {
         cmd: &mut Command,
         opts: &crate::sys::SpawnOptions,
     ) -> io::Result<Child> {
+        // Android has Linux's parent-death signal but not its cgroup backend.
+        #[cfg(target_os = "android")]
+        if opts.kill_on_parent_death {
+            arm_pdeathsig(cmd);
+        }
         self.group.spawn(cmd, opts)
     }
 
