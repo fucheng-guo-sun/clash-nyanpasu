@@ -18,9 +18,6 @@ define Package/nyanpasu
   TITLE:=Clash Nyanpasu headless daemon and local admin CLI
   URL:=https://github.com/libnyanpasu/clash-nyanpasu
   DEPENDS:=+ca-bundle @(x86_64||aarch64)
-  # Older frontend packages depend on nyanpasu without a version, so only a conflict makes apk
-  # upgrade them together with it. opkg has no such dependency syntax.
-  EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!nyanpasu-webui (<$(PKG_VERSION)-r$(PKG_RELEASE))$(comma) !luci-app-nyanpasu (<$(PKG_VERSION)-r$(PKG_RELEASE)))
   USERID:=nyanpasu=650:nyanpasu=650
 endef
 
@@ -61,10 +58,13 @@ define Package/nyanpasu/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/nyanpasu.config $(1)/etc/config/nyanpasu
 
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/97-nyanpasu-core.uci-defaults $(1)/etc/uci-defaults/97-nyanpasu-core
+
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/nyanpasu.keep $(1)/lib/upgrade/keep.d/nyanpasu
 
-	$(INSTALL_DIR) $(1)/etc/nyanpasu/config $(1)/etc/nyanpasu/data $(1)/usr/share/nyanpasu/geodata
+	$(INSTALL_DIR) $(1)/etc/nyanpasu/config $(1)/etc/nyanpasu/data
 endef
 
 define Package/nyanpasu/postinst

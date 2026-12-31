@@ -1,13 +1,16 @@
 import { rpc } from '@/services/rpc'
+import { getRuntime } from '@/services/runtime'
 import { probeWebviewCapabilities } from '@/utils/webview-capabilities'
-import { createBrowserAdapter, detectRuntime } from '@nyanpasu/platform'
+import { createBrowserAdapter } from '@nyanpasu/platform'
 
 const REPOSITORY_URL = 'https://github.com/libnyanpasu/clash-nyanpasu'
 
 async function openHelpLink(url: string) {
-  if (detectRuntime().bridge === 'tauri') return rpc.openThat(url)
+  const runtime = getRuntime()
+  const browser = createBrowserAdapter(runtime)
   // Leave the page in place: in a LuCI dialog it is the app, not a tab.
-  createBrowserAdapter()?.openExternal(url)
+  if (browser) browser.openExternal(url)
+  else if (runtime.bridge === 'tauri') await rpc.openThat(url)
 }
 
 export function openWiki() {

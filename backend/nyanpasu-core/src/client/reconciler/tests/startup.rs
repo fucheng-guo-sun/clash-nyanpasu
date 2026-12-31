@@ -22,7 +22,7 @@ use std::{
 
 use crate::client::test_support::workflow::Installer;
 use nyanpasu_config::{
-    application::{ClashCore, NyanpasuAppConfig},
+    application::{ClashCore, CoreRunIntent, NyanpasuAppConfig},
     clash::config::ClashConfig,
     profile::Profiles,
 };
@@ -63,6 +63,7 @@ use crate::{
         runtime,
         test_support::{TestCheckAnswer, TestControlEndpoint, runtime_build::TestRuntimeBuildPort},
     },
+    state::mutation::{ProfileContentLock, ProfileRecoveryRequired},
 };
 
 const STOPPED: CoreStateDetail = CoreStateDetail::Stopped { reason: None };
@@ -330,7 +331,74 @@ impl Default for Setup {
     }
 }
 
+/// The real build on a host where one core may not be installed.
+struct InstalledCores {
+    delegate: TestRuntimeBuildPort,
+    missing: StdMutex<Option<ClashCore>>,
+    builds: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl super::super::ports::RuntimeBuildPort for InstalledCores {
+    async fn capture_content(
+        &self,
+        profiles: &Profiles,
+    ) -> super::super::inputs::FrozenProfileContent {
+        self.delegate.capture_content(profiles).await
+    }
+    fn core_spec(
+        &self,
+        core: &ClashCore,
+    ) -> Result<nyanpasu_core_manager::CoreSpec, nyanpasu_runtime_values::core_spec::CoreSpecError>
+    {
+        if *self.missing.lock().unwrap() == Some(*core) {
+            return Err(
+                nyanpasu_runtime_values::core_spec::CoreSpecError::FindCoreBinary {
+                    core: *core,
+                    source: std::io::ErrorKind::NotFound.into(),
+                },
+            );
+        }
+        self.delegate.core_spec(core)
+    }
+    async fn build(
+        &self,
+        revision: runtime::RuntimeRevision,
+        inputs: super::super::inputs::RuntimeInputs,
+        ports: nyanpasu_config::runtime::executor::ResolvedPortBindings,
+        strict_transforms: bool,
+    ) -> Result<Arc<runtime::RuntimeSnapshot>, super::super::ports::RuntimeBuildFailure> {
+        self.builds.fetch_add(1, Ordering::SeqCst);
+        self.delegate
+            .build(revision, inputs, ports, strict_transforms)
+            .await
+    }
+    async fn publish(
+        &self,
+        snapshot: &runtime::RuntimeSnapshot,
+    ) -> Result<(), nyanpasu_runtime_values::publish::PublishRuntimeError> {
+        self.delegate.publish(snapshot).await
+    }
+}
+
+#[derive(Default)]
+struct RecordedIntent(StdMutex<Option<CoreRunIntent>>);
+
+#[async_trait::async_trait]
+impl super::super::ports::CoreRunIntentStore for RecordedIntent {
+    async fn persist(
+        &self,
+        intent: CoreRunIntent,
+    ) -> Result<(), crate::state::config_error::ConfigError> {
+        *self.0.lock().unwrap() = Some(intent);
+        Ok(())
+    }
+}
+
 pub(super) struct Graph {
+    cores: Arc<InstalledCores>,
+    profile_content_lock: ProfileContentLock,
+    intent_store: Arc<RecordedIntent>,
     pub(super) client: RuntimeReconcilerClient,
     pub(super) local: Arc<HostEndpoint>,
     pub(super) service_host: Arc<HostEndpoint>,
@@ -408,10 +476,13 @@ pub(super) async fn graph(setup: Setup) -> Graph {
         runtime::RuntimeSnapshotStore::default(),
     ));
     let notifications = Arc::new(RecordingNotifications::default());
-    let builder = Arc::new(TestRuntimeBuildPort::from_directory(
-        dir.path().join("profiles"),
-        paths,
-    ));
+    let builder = Arc::new(InstalledCores {
+        delegate: TestRuntimeBuildPort::from_directory(dir.path().join("profiles"), paths),
+        missing: StdMutex::default(),
+        builds: AtomicUsize::default(),
+    });
+    let profile_content_lock = ProfileContentLock::default();
+    let intent_store = Arc::new(RecordedIntent::default());
     let shutdown = tokio_util::sync::CancellationToken::new();
     let tasks = tokio_util::task::TaskTracker::new();
     let revisions = crate::client::runtime::RuntimeRevisionAllocator::new();
@@ -421,11 +492,11 @@ pub(super) async fn graph(setup: Setup) -> Graph {
             revisions: revisions.clone(),
             notifications: notifications.clone(),
             application: application.snapshot_handle(),
-            intent_store: Arc::new(super::super::ports::NoopCoreRunIntentStore),
+            intent_store: intent_store.clone(),
             clash: clash.snapshot_handle(),
             profile_content: crate::state::mutation::ProfileContentReader::new(
                 profiles.snapshot_handle(),
-                Default::default(),
+                profile_content_lock.clone(),
             ),
             script_storage_revision: Default::default(),
             core: match setup.handoff_budget {
@@ -453,9 +524,9 @@ pub(super) async fn graph(setup: Setup) -> Graph {
             script_storage_revision: Default::default(),
             profile_content: crate::state::mutation::ProfileContentReader::new(
                 profiles.snapshot_handle(),
-                Default::default(),
+                profile_content_lock.clone(),
             ),
-            builder,
+            builder: builder.clone(),
             ports: ports.clone(),
             revisions,
             validator: Arc::new(adapters::CoreCheckValidator::new(&core)),
@@ -467,6 +538,9 @@ pub(super) async fn graph(setup: Setup) -> Graph {
         super::mutations::application_owner(application, gate.clone(), &shutdown, &tasks).await;
     let clash = super::mutations::clash_owner(clash, gate, &shutdown, &tasks).await;
     Graph {
+        cores: builder,
+        profile_content_lock,
+        intent_store,
         client,
         local,
         service_host,
@@ -1223,6 +1297,49 @@ async fn a_stop_under_a_proven_owner_confirms_inactive() {
 }
 
 #[tokio::test]
+async fn stop_during_profile_recovery_confirms_the_owned_core_and_persists_intent() {
+    let g = graph(Setup::default()).await;
+    assert_eq!(g.start().await.outcome, StartupOutcome::Ready);
+    assert_eq!(g.log(), ["local:reconcile"]);
+    let builds = g.cores.builds.load(Ordering::SeqCst);
+    assert!(builds > 0);
+    *g.profile_content_lock.write().await = Some(ProfileRecoveryRequired::Journal);
+
+    let report = g.client.stop_core().await.unwrap();
+
+    assert!(matches!(
+        report.status.snapshot.and_then(|snapshot| snapshot.state),
+        Some(CoreStateDetail::Stopped { .. })
+    ));
+    assert_eq!(
+        *g.intent_store.0.lock().unwrap(),
+        Some(CoreRunIntent::Stopped)
+    );
+    assert_eq!(g.log(), ["local:reconcile", "local:stop"]);
+    assert_eq!(g.conclusion(), "Unknown");
+    assert_eq!(g.cores.builds.load(Ordering::SeqCst), builds);
+}
+
+#[tokio::test]
+async fn stop_during_profile_recovery_cannot_adopt_a_running_core() {
+    let g = graph(Setup {
+        daemon: DaemonState::Running,
+        residual: true,
+        ..Setup::default()
+    })
+    .await;
+    g.local.delegate.set_status(
+        Some(CoreStateDetail::Running { epoch: 1, pid: 9 }),
+        Some(CoreKind::Mihomo),
+    );
+    *g.profile_content_lock.write().await = Some(ProfileRecoveryRequired::Journal);
+    assert!(g.client.stop_core().await.is_err());
+    assert!(g.log().is_empty());
+    assert_eq!(g.host(), ExecutionHost::Local);
+    assert_eq!(*g.intent_store.0.lock().unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_binary_replacement_waits_for_ownership_then_runs_the_target() {
     let g = graph(Setup::default()).await;
     g.daemon.unreadable.store(true, Ordering::SeqCst);
@@ -1666,4 +1783,101 @@ async fn an_unexplained_service_stop_tries_service_before_falling_back() {
         );
         assert_eq!(g.daemon.converged(), 0);
     }
+}
+
+/// A prepared download of `target`, installed by the shared copying installer.
+fn download(g: &Graph, target: ClashCore) -> PreparedCoreBinary {
+    let staging = Arc::new(tempfile::tempdir().unwrap());
+    let source = staging.path().join("binary");
+    std::fs::write(&source, b"new binary").unwrap();
+    PreparedCoreBinary {
+        target,
+        source,
+        destination: g.dir.path().join("installed-core"),
+        staging,
+        progress: Arc::new(Progress::default()),
+        companion: None,
+    }
+}
+
+#[tokio::test]
+async fn settings_are_saved_before_the_first_core_is_installed_and_run_after_it() {
+    let g = graph(Setup::default()).await;
+    *g.cores.missing.lock().unwrap() = Some(ClashCore::default());
+    g.start().await;
+    assert_eq!(g.conclusion(), "NotInEffect");
+
+    let source = commit_source(&g.clash, overrides(serde_json::json!({"mode":"global"})))
+        .await
+        .unwrap();
+    let conclusion = settled(&g.client, source).await.conclusion;
+    let super::super::Conclusion::NotInEffect { cause } = conclusion else {
+        panic!("{conclusion:?}");
+    };
+    assert!(matches!(
+        *cause,
+        nyanpasu_runtime_values::runtime_error::RuntimeError::ResolveCoreBinary { .. }
+    ));
+    assert_eq!(
+        g.clash.snapshot().state.overrides.mode(),
+        nyanpasu_config::clash::config::overrides::Mode::Global
+    );
+    assert!(g.local.delegate.checked().is_empty());
+    assert_eq!(g.reconciles(), 0);
+
+    *g.cores.missing.lock().unwrap() = None;
+    g.client
+        .replace_binary(download(&g, ClashCore::default()))
+        .await
+        .unwrap();
+    assert_eq!(g.conclusion(), "Converged");
+    assert_eq!(g.reconciles(), 1);
+}
+
+#[tokio::test]
+async fn switching_to_a_core_that_is_not_installed_is_refused() {
+    let g = graph(Setup::default()).await;
+    *g.cores.missing.lock().unwrap() = Some(ClashCore::ClashRs);
+    g.start().await;
+    let refused = commit_source(
+        &g.application,
+        super::mutations::app_with_core(ClashCore::ClashRs),
+    )
+    .await;
+    assert!(refused.is_err());
+    assert_eq!(g.application.snapshot().state.core, ClashCore::default());
+    assert_eq!(g.conclusion(), "Converged");
+}
+
+#[tokio::test]
+async fn a_missing_core_does_not_move_the_runtime_off_the_service() {
+    let g = graph(Setup {
+        service_mode: true,
+        daemon: DaemonState::Running,
+        ..Setup::default()
+    })
+    .await;
+    *g.cores.missing.lock().unwrap() = Some(ClashCore::default());
+    g.start().await;
+    assert_eq!(g.conclusion(), "NotInEffect");
+    assert_eq!(g.host(), ExecutionHost::Service);
+    let source = commit_source(&g.clash, overrides(serde_json::json!({"mode":"global"})))
+        .await
+        .unwrap();
+    settled(&g.client, source).await;
+    assert_eq!(g.conclusion(), "NotInEffect");
+    assert_eq!(g.host(), ExecutionHost::Service);
+    assert_eq!(g.reconciles(), 0);
+}
+
+#[tokio::test]
+async fn an_installed_binary_succeeds_even_when_the_core_refuses_the_configuration() {
+    let g = graph(Setup::default()).await;
+    g.start().await;
+    g.local.refuse_reconcile.store(true, Ordering::SeqCst);
+    g.client
+        .replace_binary(download(&g, ClashCore::default()))
+        .await
+        .unwrap();
+    assert_eq!(g.conclusion(), "NotInEffect");
 }

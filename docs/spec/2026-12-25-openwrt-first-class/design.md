@@ -85,7 +85,7 @@ UCI 选项 `core_bin` 删除。`uci-defaults` 脚本：若旧值不是 `/usr/bin
 桌面端随包提供 geodata，OpenWrt 不提供。Mihomo 缺少它时从 github.com 下载；`mihomo -t` 每次都在新的临时目录中运行，所以每次保存配置都会重新下载，无法访问 GitHub 时第一份带 `GEOIP`、`GEOSITE` 规则的订阅永远通不过校验。
 
 - 在 OpenWrt 上安装内核的同一个任务里，若 `data_dir` 缺少 `Country.mmdb` 或 `geosite.dat`，用更新器已有的镜像选择一并下载并原子写入。来源与 `scripts/src/prepare` 为桌面端打包的相同。写入前确认闪存在扣除内核与 4 MiB 余量后仍放得下，否则跳过。跳过或下载失败只记录警告，不影响内核安装；再次安装内核时重试。
-- 位置就是 `data_dir`，即不传 `--geodata-dir` 时的默认值。`FsNativeStore` 已从这里复制到各内核的工作目录，`FsCountryIndexSource` 也读取这里，不需要改动。闪存上因此有两份，体积按实测写入文档。
+- 位置就是 `data_dir`，即不传 `--geodata-dir` 时的默认值。`FsNativeStore` 已从这里复制到各内核的工作目录，`FsCountryIndexSource` 也读取这里，不需要改动。PR 5 之前内核工作目录在 `runtime_dir`，第二份在内存；改由 service 运行后在闪存上，体积届时按实测写入文档。
 - `check_home()` 在 Unix 上改为符号链接，不再把几十 MiB 复制到内存。Mihomo 若判定文件损坏，只会替换临时目录中的链接。`acquire()` 仍然复制普通文件，因为它拒绝符号链接；`check_config` 的 `SAFE_PATHS` 要加上 `resource_dir`，server 端它与 `data_dir` 不同。
 - 只有使用 `geodata-mode` 或 ASN 规则的配置仍由 Mihomo 自行下载对应文件。
 
@@ -385,10 +385,10 @@ transparent_proxy:
 
 ### 7.3 LuCI
 
-删除 `network.js`、`access.js`。保留：
+删除 `access.js`（`network.js` 已由 #7123 删除）。保留：
 
 - 概览：应用入口、运行状态、启动/停止/重启、开机启用、下载诊断包。
-- 系统：启动延时、等待 WAN、定时重启、数据目录，以及只有启动参数能决定的 `scripts_enabled`、`traffic_db`、`announced_host`、`allow_insecure_http_embed`。
+- 系统：启动延时、等待 WAN、定时重启、数据目录，以及只有启动参数能决定的 `traffic_db`、`announced_host`、`allow_insecure_http_embed`。
 
 只用 LuCI 标准组件。ACL 只保留这些页面和通用通道需要的方法，读写划分见 §4.2。停止服务即紧急恢复网络，不再单独提供清理按钮。诊断包里的 netd 部分改为 `get_transparent_proxy_diagnostics` 的结果。
 
@@ -405,7 +405,7 @@ UCI 删除 `core_bin`、`geodata_dir`、`network_enabled`。geodata 见 §3.3，
 
 - `nyanpasu` 依赖：`ca-bundle`、`kmod-tun`、`kmod-nft-tproxy`、`ip-full`、`ss`。`fw4` 通常带来的 `nftables-json`、`kmod-nft-fib`、`kmod-nft-nat` 也显式列出。
 - 精确版本用 `EXTRA_DEPENDS` / `LUCI_EXTRA_DEPENDS` 写成 `nyanpasu (=$(PKG_VERSION)-r$(PKG_RELEASE))`。三个 Makefile 的版本来自同一次构建。这样 `apk upgrade nyanpasu` 要么同时升级全部，要么报错，不会留下混合版本。
-- 旧的 webui 和 LuCI 包对 `nyanpasu` 的依赖没有版本，单靠上一条挡不住第一次升级时的混合。`nyanpasu` 另外声明与低于本版本的 `nyanpasu-webui`、`luci-app-nyanpasu` 冲突（`EXTRA_DEPENDS` 中的 `!包名 (<版本)`）；若 SDK 不支持，则由升级说明要求整体 `apk upgrade`，并依靠 §4.2 的版本不一致提示。
+- 不声明与旧版前端包的冲突。apk 把冲突记作依赖列表里的 `!包名`，LuCI 的软件包页面不认识它，会报告缺少依赖。精确版本依赖之前的 webui 和 LuCI 包只出现在 nightly；仍装着它们的设备要把几个包一起升级，只升级 `nyanpasu` 会留下混合版本。
 - `nyanpasu` 以 `PROVIDES:=nyanpasu-tproxy` 替代旧包。25.12 的 `FormatProvides` 会写成带版本的 provides，同名只能安装一个，因此 apk 应移除旧包并执行它的 `prerm`（停止 netd、删除规则和 `firewall.nyanpasu`）。新包的 `uci-defaults` 再检查一次该 UCI 段，防止遗留。
 - 保留 `nyanpasu-webui` 为独立包：它与架构无关，合并会让文件归属在升级中转移，没有对应收益。
 - 升级时两个 procd 实例由系统默认脚本停止并启动，不增加自定义重启逻辑。
@@ -422,12 +422,12 @@ service 的修改在 `nyanpasu-runtime` 仓库先行，合并后本仓库再更�
 | 2   | §3 内核管理与 geodata；同时改 init、rpcd、`system.js` 和 E2E 中的 `core_bin`、`geodata_dir`，以及 `keep.d`、下载进度                    |
 | 3   | §7.1、§7.2 中的隐藏、重定向、备份、STUN 和远程访问页；删除 `access.js`、它的菜单与 ACL 条目，以及只有它使用的 rpcd 方法                 |
 | 4   | `nyanpasu-runtime`：§6.1、§6.2、§6.4、§6.5 的规则、残留与漂移处理、IPC；§3.3 的 `check_home()`                                          |
-| 5   | §5、§6 接入 server、配置、运行时构建和界面；打包 service；同时删除 netd、`nyanpasu-tproxy`、`network.js`；§8 的替换关系与升级脚本       |
+| 5   | §5、§6 接入 server、配置、运行时构建和界面；打包 service；同时删除 netd、`nyanpasu-tproxy`；§8 的替换关系与升级脚本                     |
 | 6   | 清理 LuCI/rpcd 剩余代码和旧文档；文档站                                                                                                 |
 
 - PR 5 必须一次完成 service 与 netd 的交替，否则两套规则会同时存在。提交仍按职责拆分。
 - PR 1 至 PR 3 期间内核仍由 server 以 650 运行，代理功能与现在相同。TUN 磁贴目前没有平台限制，PR 3 用 `<Platform unless="openwrt">` 隐藏它和 TUN 快捷方式；PR 5 再同时开放 TUN、透明代理、DNS 劫持和访问控制的界面。
-- 每个 PR 合并后 nightly 都可安装和使用。`overview.js` 仍用的 `remote_status`、`tls_info`、`export_ca_pem`、`webui_launch` 留到 PR 6，`network.js` 仍用的 `list_local_networks` 留到 PR 5。版本依赖放在 PR 1，因为 PR 2、PR 3 就会删除旧 LuCI 包所用的 rpcd 方法。
+- 每个 PR 合并后 nightly 都可安装和使用。`remote_status`、`tls_info`、`export_ca_pem`、`webui_launch` 只有 `access.js` 使用，随它在 PR 3 删除。版本依赖放在 PR 1，因为 PR 2、PR 3 就会删除旧 LuCI 包所用的 rpcd 方法。
 
 ## 10. 验证
 
@@ -443,12 +443,11 @@ service 的修改在 `nyanpasu-runtime` 仓库先行，合并后本仓库再更�
 Podman E2E（25.12 与 26，x86_64）：
 
 1. 从上一个 nightly 的四个包升级：tproxy 包和 `firewall.nyanpasu` 消失，服务在运行，配置保留。
-2. `apk add` 旧版 webui 与新版 `nyanpasu` 的组合被拒绝。
-3. 没有内核时可以导入并启用订阅；安装内核后断开外网，带 `GEOIP`、`GEOSITE` 规则的配置仍能通过校验；从 LuCI 通道下载内核，状态变为运行；重启后仍在；`sysupgrade -l` 不含内核。
-4. 用 veth 和网络命名空间模拟 `br-lan` 客户端：TCP/UDP 经 TPROXY；发往路由器和 `8.8.8.8` 的 DNS 都被劫持；`.lan` 由 dnsmasq 应答；TUN 模式重复同样检查。
-5. 对内核、service、server 分别 `SIGKILL`，对照 §5.3。
-6. `fw4 reload` 与 `fw4 flush` 后规则恢复，TProxy 与 TUN 各一次。
-7. 与 `mwan3`、`pbr` 同时安装时标记和规则不冲突。
+2. 没有内核时可以导入并启用订阅；安装内核后断开外网，带 `GEOIP`、`GEOSITE` 规则的配置仍能通过校验；从 LuCI 通道下载内核，状态变为运行；重启后仍在；`sysupgrade -l` 不含内核。
+3. 用 veth 和网络命名空间模拟 `br-lan` 客户端：TCP/UDP 经 TPROXY；发往路由器和 `8.8.8.8` 的 DNS 都被劫持；`.lan` 由 dnsmasq 应答；TUN 模式重复同样检查。
+4. 对内核、service、server 分别 `SIGKILL`，对照 §5.3。
+5. `fw4 reload` 与 `fw4 flush` 后规则恢复，TProxy 与 TUN 各一次。
+6. 与 `mwan3`、`pbr` 同时安装时标记和规则不冲突。
 
 真机：至少一台 aarch64 路由器，确认 `ip -j`、`ss` 输出、`kmod-nft-tproxy`、重启、`sysupgrade` 保留配置、内存与闪存占用。真机验证完成前，发行说明把 TUN/TProxy 标为实验性。
 
@@ -472,5 +471,5 @@ Podman E2E（25.12 与 26，x86_64）：
 - A8：uid 650 能对含 TUN 与 `auto-redirect` 的配置执行 `mihomo -t`。PR 5 开始时先试；不成立则校验改由 service 执行，先更新本文件。
 - A9：SDK 接受 `!包名 (<版本)` 形式的依赖（PR 1 开始时先试）。
 - A10：Mihomo 的 `nameserver-policy` 接受 `*` 作为单标签匹配（E2E 4）。
-- A12：`sysupgrade` 接受 `keep.d` 中 `native-store/v1/*/cache.db` 这样的通配路径；不接受则保留整个 `native-store/`（PR 2，E2E 3）。
+- A12：`sysupgrade` 接受 `keep.d` 中 `native-store/v1/*/cache.db` 这样的通配路径；不接受则保留整个 `native-store/`（PR 2，E2E 3）。已在 24.10、25.12 与快照的 rootfs 中确认：列表未加引号传给 `find`，由 shell 展开。
 - A13：`tun.exclude-uid` 使 dnsmasq 的上游查询不进入 TUN，`auto-redirect` 开启时同样成立（源码已确认有对应规则，E2E 4 运行验证）。

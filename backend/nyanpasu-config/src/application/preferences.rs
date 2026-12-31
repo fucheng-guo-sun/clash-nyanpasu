@@ -24,15 +24,15 @@ use crate::request::{FieldsRejected, reject_present};
 use super::{
     CoreLogSettings, I18nLanguage, IpLookupProvider, LoggingLevel, NetworkStatisticWidgetConfig,
     NetworkStatisticWidgetLogo, NyanpasuAppConfigPatch, ProxiesSelectorMode, ReleaseChannel,
-    SectionOpenSettingsPatch, StunServer, ThemeMode, TrafficRetention, TrayLeftClickAction,
-    TrayMenuMode, TrayNormalIconTone, UpdateSource, WindowCloseSettingsPatch,
+    SectionOpenSettingsPatch, StatisticWidgetStyle, StunServer, ThemeMode, TrafficRetention,
+    TrayLeftClickAction, TrayMenuMode, TrayNormalIconTone, UpdateSource, WindowCloseSettingsPatch,
 };
 
 /// A patch of the ordinary preferences.
 ///
 /// An omitted field stays unchanged, and so does a field sent as `null`: for an ordinary
-/// preference `null` is a no-op, not a clear. Only `release_channel` treats an explicit `null`
-/// as "clear the value" (a double option), and `window_close` and `section_open` are nested
+/// preference `null` is a no-op, not a clear. Only `release_channel` and `nightly_exit_channel`
+/// treat an explicit `null` as "clear the value" (a double option), and `window_close` and `section_open` are nested
 /// patches that name only the fields they change.
 ///
 /// It is decoded only through the full patch ([`TryFrom`]), so unrelated unknown keys are ignored
@@ -59,6 +59,7 @@ pub struct ApplicationPreferencesPatch {
     pub theme_variant: Option<ThemeVariant>,
     pub theme_contrast_level: Option<f64>,
     pub theme_spec_version: Option<ThemeSpecVersion>,
+    pub hotkey_toast: Option<bool>,
     pub default_latency_test: Option<String>,
     pub default_latency_timeout_ms: Option<u64>,
     pub enable_builtin_enhanced: Option<bool>,
@@ -70,6 +71,12 @@ pub struct ApplicationPreferencesPatch {
     #[serde(with = "::serde_with::rust::double_option")]
     #[specta(type = Option<Option<ReleaseChannel>>)]
     pub release_channel: Option<Option<ReleaseChannel>>,
+    #[serde(
+        with = "::serde_with::rust::double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = Option<Option<ReleaseChannel>>)]
+    pub nightly_exit_channel: Option<Option<ReleaseChannel>>,
     pub update_sources: Option<Vec<UpdateSource>>,
     pub tray_selector_mode: Option<ProxiesSelectorMode>,
     pub always_on_top: Option<bool>,
@@ -79,6 +86,7 @@ pub struct ApplicationPreferencesPatch {
     pub window_close: WindowCloseSettingsPatch,
     pub section_open: SectionOpenSettingsPatch,
     pub network_statistic_widget: Option<NetworkStatisticWidgetConfig>,
+    pub network_statistic_widget_style: Option<StatisticWidgetStyle>,
     pub network_statistic_widget_logo: Option<NetworkStatisticWidgetLogo>,
     pub traffic_retention: Option<TrafficRetention>,
     pub enable_local_ip_probe: Option<bool>,
@@ -125,6 +133,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for ApplicationPreferencesPatch {
             core,
             core_run_intent,
             hotkeys,
+            hotkey_toast,
             default_latency_test,
             default_latency_timeout_ms,
             enable_builtin_enhanced,
@@ -134,6 +143,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for ApplicationPreferencesPatch {
             enable_auto_check_update,
             enable_auto_download_update,
             release_channel,
+            nightly_exit_channel,
             update_sources,
             tray_selector_mode,
             always_on_top,
@@ -143,6 +153,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for ApplicationPreferencesPatch {
             window_close,
             section_open,
             network_statistic_widget,
+            network_statistic_widget_style,
             network_statistic_widget_logo,
             traffic_retention,
             remote_access,
@@ -190,6 +201,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for ApplicationPreferencesPatch {
             theme_variant,
             theme_contrast_level,
             theme_spec_version,
+            hotkey_toast,
             default_latency_test,
             default_latency_timeout_ms,
             enable_builtin_enhanced,
@@ -199,6 +211,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for ApplicationPreferencesPatch {
             enable_auto_check_update,
             enable_auto_download_update,
             release_channel,
+            nightly_exit_channel,
             update_sources,
             tray_selector_mode,
             always_on_top,
@@ -208,6 +221,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for ApplicationPreferencesPatch {
             window_close,
             section_open,
             network_statistic_widget,
+            network_statistic_widget_style,
             network_statistic_widget_logo,
             traffic_retention,
             enable_local_ip_probe,
@@ -238,6 +252,7 @@ impl From<ApplicationPreferencesPatch> for NyanpasuAppConfigPatch {
             theme_variant,
             theme_contrast_level,
             theme_spec_version,
+            hotkey_toast,
             default_latency_test,
             default_latency_timeout_ms,
             enable_builtin_enhanced,
@@ -247,6 +262,7 @@ impl From<ApplicationPreferencesPatch> for NyanpasuAppConfigPatch {
             enable_auto_check_update,
             enable_auto_download_update,
             release_channel,
+            nightly_exit_channel,
             update_sources,
             tray_selector_mode,
             always_on_top,
@@ -256,6 +272,7 @@ impl From<ApplicationPreferencesPatch> for NyanpasuAppConfigPatch {
             window_close,
             section_open,
             network_statistic_widget,
+            network_statistic_widget_style,
             network_statistic_widget_logo,
             traffic_retention,
             enable_local_ip_probe,
@@ -281,6 +298,7 @@ impl From<ApplicationPreferencesPatch> for NyanpasuAppConfigPatch {
             theme_variant,
             theme_contrast_level,
             theme_spec_version,
+            hotkey_toast,
             default_latency_test,
             default_latency_timeout_ms,
             enable_builtin_enhanced,
@@ -290,6 +308,7 @@ impl From<ApplicationPreferencesPatch> for NyanpasuAppConfigPatch {
             enable_auto_check_update,
             enable_auto_download_update,
             release_channel,
+            nightly_exit_channel,
             update_sources,
             tray_selector_mode,
             always_on_top,
@@ -299,6 +318,7 @@ impl From<ApplicationPreferencesPatch> for NyanpasuAppConfigPatch {
             window_close,
             section_open,
             network_statistic_widget,
+            network_statistic_widget_style,
             network_statistic_widget_logo,
             traffic_retention,
             enable_local_ip_probe,

@@ -190,6 +190,30 @@ Oxlint enforces this boundary with `no-restricted-imports`: `radix-ui` and
 This prevents bypassing project styling; it cannot judge Material You fidelity or
 whether a new component should have reused an existing one.
 
+### Account for unlayered normalize.css rules
+
+Both `frontend/nyanpasu/src/main.tsx` and `frontend/gallery/src/main.tsx` import
+`@csstools/normalize.css/normalize.css` and `@csstools/normalize.css/opinionated.css`
+outside any CSS cascade layer. Under CSS Cascade Layers, unlayered rules override
+every rule inside Tailwind v4's `@layer utilities` regardless of selector
+specificity—even zero-specificity `:where(...)` selectors:
+
+- `:where(h1)` forces `font-size: 2em` and `margin-block: 0.67em`, overriding
+  plain utilities like `text-base` and `m-0`.
+- `::-webkit-input-placeholder` forces `color: inherit; opacity: 0.54`,
+  overriding plain placeholder color utilities.
+- `:where(html)`, `:where(small)`, `:where(code, kbd, pre, samp)`, and
+  `:where(dialog)` similarly outrank layered utilities.
+
+When styling affected elements (such as `<h1>` headings) with Tailwind utilities
+while `normalize.css` remains unlayered, append `!` to the overridden utilities
+(for example `m-0! text-base!`) with a brief comment explaining why, or use a
+non-heading element when heading semantics are unnecessary. Browser tests that
+assert heading typography or other styles affected by `normalize.css` should
+import `@csstools/normalize.css/normalize.css` and
+`@csstools/normalize.css/opinionated.css` too; importing only `tailwind.css`
+will hide this cascade bug.
+
 ## Compose components around their responsibilities
 
 - For compound controls, keep the meaningful parts visible in JSX and follow the
@@ -291,9 +315,13 @@ read it, and every setting of this kind looks and behaves the same.
 </Item>
 ```
 
-- Put the explanation in `ItemDescription`, not in the menu. Disable the whole `Select`
-  while the value cannot change, and disable a `SelectItem` that is unavailable only in
-  the current state. Omit an option the platform or core can never offer.
+- Put the explanation of the current value in `ItemDescription`. When the options
+  cannot be told apart by name, each may carry a one-line summary in the menu.
+- Disable the whole `Select` while the value cannot change, and disable a `SelectItem`
+  that is unavailable only in the current state. When the state locks every other
+  option for as long as the app is installed, keep the `Select` openable and disable
+  those items, so they can still be read. Omit an option the platform or core can never
+  offer.
 - Give the trigger an `aria-label` that repeats the row title. A row that still sits
   in a `SettingsCard` places the same `Select` in its `ItemContainer`, where a
   switch would go, so it matches the rows around it.
@@ -540,6 +568,34 @@ a grid with one choice per resource, may keep its specialized control.
 - For locale-specific terminology, counters, units, and the current coverage
   audit, see [Internationalization and translation](i18n.md).
 
+## React Compiler and memoization
+
+React Compiler runs on `frontend/*/src` via `oxc-transform-react` (`infer` mode
+with `validateNoImpureFunctionsInRender: true`, configured in
+`frontend/nyanpasu/vite.config.react.ts`).
+
+- **New code**: do not add boilerplate `useMemo` or `useCallback` by default.
+  Let the compiler memoize derived values, inline callbacks, object/array props,
+  and JSX subtrees. Keep render paths pure: subscribe to external or mutable
+  stores with `useSyncExternalStore`, and avoid reading mutable caches or impure
+  values directly during render.
+- **Existing code**: do **not** bulk-remove existing `useMemo` or `useCallback`
+  calls across the codebase. Only remove manual memoization opportunistically
+  when editing a file and after confirming all three conditions:
+  1. The component or hook is actually compiled and not bailed out (for example,
+     components using `@tanstack/react-virtual`'s `useVirtualizer`,
+     `react-hook-form`'s `form.watch`, `try`/`finally`, or reading refs during
+     render are skipped by the compiler and still need manual memoization where
+     appropriate).
+  2. The existing dependency array was not intentionally narrower than the
+     captured values to suppress recomputation or downstream effect re-runs.
+  3. `useMemo` is not used as a one-time stateful or mutable instance container
+     (replace those with `useState(() => ...)` or `useRef`, because React may
+     discard memoized caches at any time).
+- For the full compilation coverage, third-party compatibility boundaries, and
+  all 98 bailed-out functions (`file:line` and reason), see
+  [React Compiler (Oxc) Pilot & Bailout Reference](../report/2026-12-28-react-compiler-oxc.md).
+
 ## What is enforced
 
 | Requirement                                                                                                                                    | Enforcement                         |
@@ -549,6 +605,7 @@ a grid with one choice per resource, may keep its specialized control.
 | Radix boundary                                                                                                                                 | Oxlint error outside `frontend/ui/` |
 | Types                                                                                                                                          | Package TypeScript checks           |
 | CSS declarations and selectors                                                                                                                 | Existing Stylelint configuration    |
+| React Compiler memoization & render purity                                                                                                     | `oxc-transform-react` + code review |
 | Meaningful slots, reusable constants, logical blank lines, readable class lists, component reuse, DOM event handling, design and i18n grouping | Mandatory code review               |
 
 Run `pnpm lint:oxlint`, `pnpm lint:prettier`, and `pnpm typecheck` as appropriate.

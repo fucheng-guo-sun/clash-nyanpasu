@@ -7,6 +7,7 @@ import { RestrictedContent } from '@/components/auth/restricted-content'
 import { useBlockTask } from '@/components/providers/block-task-provider'
 import { m } from '@/paraglide/messages'
 import { rpc } from '@/services/rpc'
+import { getRuntime } from '@/services/runtime'
 import { formatError } from '@/utils'
 import { ask, message } from '@/utils/notification'
 import { closeEditorWindow } from '@/utils/open-editor'
@@ -30,7 +31,11 @@ import {
   ShortcutTooltip,
 } from '../_modules/toolbar'
 import { useMonacoTheme } from '../_modules/use-monaco-theme'
-import { beforeEditorMount, getMonacoFontFamily } from '../_modules/utils'
+import {
+  beforeEditorMount,
+  getMonacoFontFamily,
+  replaceContent,
+} from '../_modules/utils'
 
 const LANGUAGE_LABELS: Record<string, string> = {
   yaml: 'YAML',
@@ -138,7 +143,11 @@ function RouteComponent() {
   })
 
   const handleReset = useLockFn(async () => {
-    setEditorValue(content.query.data)
+    const saved = content.query.data
+    if (editorInstance && saved !== undefined) {
+      replaceContent(editorInstance, saved)
+    }
+    setEditorValue(saved)
   })
 
   useShortcuts([
@@ -184,7 +193,7 @@ function RouteComponent() {
               const url = match[0].startsWith('http')
                 ? match[0]
                 : `https://${match[0]}`
-              const browser = createBrowserAdapter()
+              const browser = createBrowserAdapter(getRuntime())
               if (browser) {
                 browser.openExternal(url)
               } else {
@@ -269,6 +278,9 @@ function RouteComponent() {
                     renderValidationDecorations: 'on',
                     tabSize: currentProfile.data?.language === 'yaml' ? 2 : 4,
                     minimap: { enabled: false },
+                    // Scrolling stops at the last line, so a short view
+                    // never ends up showing nothing but blank space.
+                    scrollBeyondLastLine: false,
                     automaticLayout: true,
                     fontLigatures: true,
                     smoothScrolling: true,

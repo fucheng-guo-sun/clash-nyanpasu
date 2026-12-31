@@ -1,7 +1,9 @@
 import {
   lazy,
+  Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -22,12 +24,19 @@ import { BlockTaskProvider } from '@/components/providers/block-task-provider'
 import CustomCssProvider from '@/components/providers/custom-css-provider'
 import { FeedbackProvider } from '@/components/providers/feedback-provider'
 import { LanguageProvider } from '@/components/providers/language-provider'
+import SystemBackHandler from '@/components/providers/system-back-handler'
+import SystemBarsSync from '@/components/providers/system-bars-sync'
 import SystemFontSync from '@/components/providers/system-font-sync'
-import { ExperimentalThemeProvider } from '@/components/providers/theme-provider'
+import {
+  ExperimentalThemeProvider,
+  useExperimentalThemeContext,
+} from '@/components/providers/theme-provider'
 import { FirstRunGate } from '@/components/usage-notice/first-run-gate'
 import { useMatchesAppWindow } from '@/components/window/app-window'
+import { getActiveDemoSession } from '@/demo/session'
 import { m } from '@/paraglide/messages'
 import { queryClient, rpc } from '@/services/rpc'
+import { getRuntime, hasDesktopNativeBridge } from '@/services/runtime'
 import { formatError } from '@/utils'
 import {
   degradationCandidateId,
@@ -35,13 +44,11 @@ import {
   publicDegradationReasonMessage,
 } from '@/utils/ipc-error'
 import { profileDialogLabel, type ProfileLabel } from '@/utils/profile-label'
-import {
-  createEmbedHostAdapter,
-  detectRuntime,
-  type RuntimeInfo,
-} from '@nyanpasu/platform'
+import { windowBoot } from '@/utils/window-boot'
+import { createEmbedHostAdapter, type RuntimeInfo } from '@nyanpasu/platform'
 import {
   PlatformProvider,
+  useMatchesPlatform,
   usePlatform,
   useRuntime,
   useWindowAdapter,
@@ -63,7 +70,7 @@ import {
 
 // The backend shows a window once its frontend has rendered.
 const reportWindowReady = () => {
-  if (detectRuntime().bridge === 'tauri') {
+  if (hasDesktopNativeBridge(getRuntime())) {
     rpc
       .reportWindowReady()
 
@@ -79,9 +86,26 @@ function RootPlatformBoundary({ children }: { children: ReactNode }) {
   const contextRuntime = Route.useRouteContext({
     select: (context) => context.runtime,
   })
-  const [runtime] = useState(() => contextRuntime ?? detectRuntime())
+  const [runtime] = useState(() => contextRuntime ?? getRuntime())
   return (
     <PlatformProvider platform={runtime.platform} bridge={runtime.bridge}>
+      <SystemBarsSync />
+      <SystemBackHandler>{children}</SystemBackHandler>
+    </PlatformProvider>
+  )
+}
+
+/** Adds the backend's host, known only after `rpc_describe`, to the detected platform. */
+export function BackendPlatformBoundary({ children }: { children: ReactNode }) {
+  const { server } = useCapabilities()
+  const { platform, bridge } = useRuntime()
+  const appWindow = useWindowAdapter()
+  const hosted = useMemo(
+    () => ({ ...platform, backendHost: server.host }),
+    [platform, server.host],
+  )
+  return (
+    <PlatformProvider platform={hosted} bridge={bridge} window={appWindow}>
       {children}
     </PlatformProvider>
   )
@@ -89,6 +113,10 @@ function RootPlatformBoundary({ children }: { children: ReactNode }) {
 
 function CloseWindowButton() {
   const appWindow = useWindowAdapter()
+  const isMobileApp = useMatchesPlatform('mobile')
+
+  // The mobile app has no window to close.
+  if (isMobileApp) return null
 
   return (
     <button
@@ -109,7 +137,9 @@ export const Catch = ({ error }: ErrorComponentProps) => {
       <div
         className={cn(
           'bg-surface text-on-surface h-dvh',
-          'flex flex-col gap-4 p-4',
+          'flex flex-col gap-4 px-4',
+          'pt-[calc(1rem+var(--safe-area-top,0px))]',
+          'pb-[calc(1rem+var(--safe-area-bottom,0px))]',
         )}
       >
         <div
@@ -164,10 +194,19 @@ const TanStackRouterDevtools = import.meta.env.PROD
       })),
     )
 
+const DemoFloatingToolbar =
+  import.meta.env.VITE_NYANPASU_BACKEND === 'mock'
+    ? lazy(() =>
+        import('@/demo/demo-floating-toolbar').then((mod) => ({
+          default: mod.DemoFloatingToolbar,
+        })),
+      )
+    : () => null
+
 export const Route = createRootRouteWithContext<RootContext>()({
   beforeLoad: ({ context, location }) => {
     if (
-      (context.runtime ?? detectRuntime()).platform.surface === 'browser' &&
+      (context.runtime ?? getRuntime()).bridge !== 'tauri' &&
       location.pathname === '/'
     ) {
       throw redirect({ to: '/main/dashboard' })
@@ -178,8 +217,13 @@ export const Route = createRootRouteWithContext<RootContext>()({
   pendingComponent: Pending,
 })
 
+// A theme that fails to arrive must not keep the window hidden.
+const THEME_WAIT_MS = 2000
+
 function WindowReadyReporter({ canRead }: { canRead: boolean }) {
   const { query } = useSettings({ enabled: canRead })
+  // Painted from the cache, or once the backend has computed it.
+  const isThemed = useExperimentalThemeContext().themePalette !== undefined
   const hasReported = useRef(false)
 
   // The main window leaves these pages out of its navigation bar, so it is
@@ -201,15 +245,26 @@ function WindowReadyReporter({ canRead }: { canRead: boolean }) {
   }, [])
 
   useEffect(() => {
-    if (
-      !isWaiting &&
-      (!canRead || query.isSuccess || query.isError) &&
-      !hasReported.current
-    ) {
-      hasReported.current = true
-      reportWindowReady()
+    if (isWaiting || (canRead && !query.isSuccess && !query.isError)) {
+      return
     }
-  }, [canRead, isWaiting, query.isSuccess, query.isError])
+
+    const report = () => {
+      if (!hasReported.current) {
+        hasReported.current = true
+        reportWindowReady()
+      }
+    }
+
+    if (!canRead || query.isError || isThemed) {
+      report()
+      return
+    }
+
+    const timeout = window.setTimeout(report, THEME_WAIT_MS)
+
+    return () => window.clearTimeout(timeout)
+  }, [canRead, isWaiting, query.isSuccess, query.isError, isThemed])
 
   return null
 }
@@ -323,7 +378,11 @@ function BootstrapErrorFallback({
 
   return (
     <div
-      className={cn('bg-surface text-on-surface flex h-dvh flex-col gap-4 p-4')}
+      className={cn(
+        'bg-surface text-on-surface flex h-dvh flex-col gap-4 px-4',
+        'pt-[calc(1rem+var(--safe-area-top,0px))]',
+        'pb-[calc(1rem+var(--safe-area-bottom,0px))]',
+      )}
     >
       <div
         className="fixed top-0 left-0 z-10 h-6 w-full"
@@ -382,6 +441,9 @@ function AuthenticatedApp() {
                 ) : (
                   <Outlet />
                 )}
+                <Suspense fallback={null}>
+                  <DemoFloatingToolbar />
+                </Suspense>
               </ImportUrlProvider>
             </FeedbackProvider>
           </ActivityProvider>
@@ -390,6 +452,8 @@ function AuthenticatedApp() {
     </TooltipProvider>
   )
 
+  const demoSession = getActiveDemoSession()
+
   return (
     <NyanpasuQueryProvider
       rpc={rpc}
@@ -397,6 +461,7 @@ function AuthenticatedApp() {
       onDegraded={onDegraded}
       kvPersistence={canReadSettings ? 'backend' : 'local'}
       clashWsEnabled={canReadTraffic}
+      connectionDetailsTransport={demoSession?.connectionDetails}
     >
       <BlockTaskProvider>
         <LanguageProvider enabled={canReadSettings}>
@@ -416,16 +481,26 @@ function AuthenticatedApp() {
 }
 
 export default function App() {
+  const demoSession = getActiveDemoSession()
+
   return (
     <RootPlatformBoundary>
       <AuthBootstrapGate
+        initialSnapshot={
+          demoSession
+            ? demoSession.describeSnapshot
+            : windowBoot.constants?.describe
+        }
         describe={() => rpc.rpcDescribe()}
         queryClient={queryClient}
+        reload={demoSession ? () => {} : undefined}
         renderError={(error, retry) => (
           <BootstrapErrorFallback error={error} retry={retry} />
         )}
       >
-        <AuthenticatedApp />
+        <BackendPlatformBoundary>
+          <AuthenticatedApp />
+        </BackendPlatformBoundary>
       </AuthBootstrapGate>
     </RootPlatformBoundary>
   )

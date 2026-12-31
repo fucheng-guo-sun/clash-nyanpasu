@@ -2,15 +2,16 @@
 *.lock
 **/target/
 dist/
+dist-demo/
 **/node_modules/
 pnpm-lock.yaml
 *.lock
 *.wxs
 frontend/nyanpasu/src/route-tree.gen.ts
-frontend/nyanpasu/auto-imports.d.ts
 frontend/nyanpasu/src/paraglide/
 frontend/nyanpasu/project.inlang/
 backend/tauri/gen/schemas/
+backend/mobile/gen/
 backend/tauri/tmp/
 # upstream submodule — formatting is owned by libnyanpasu/nyanpasu-runtime
 backend/nyanpasu-runtime/

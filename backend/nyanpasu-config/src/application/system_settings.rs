@@ -73,6 +73,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for SystemSettingsPatch {
             core,
             core_run_intent,
             hotkeys,
+            hotkey_toast,
             default_latency_test,
             default_latency_timeout_ms,
             enable_builtin_enhanced,
@@ -82,6 +83,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for SystemSettingsPatch {
             enable_auto_check_update,
             enable_auto_download_update,
             release_channel,
+            nightly_exit_channel,
             update_sources,
             tray_selector_mode,
             always_on_top,
@@ -91,6 +93,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for SystemSettingsPatch {
             window_close,
             section_open,
             network_statistic_widget,
+            network_statistic_widget_style,
             network_statistic_widget_logo,
             traffic_retention,
             remote_access,
@@ -128,6 +131,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for SystemSettingsPatch {
             theme_variant,
             theme_contrast_level,
             theme_spec_version,
+            hotkey_toast,
             default_latency_test,
             default_latency_timeout_ms,
             enable_builtin_enhanced,
@@ -137,6 +141,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for SystemSettingsPatch {
             enable_auto_check_update,
             enable_auto_download_update,
             release_channel,
+            nightly_exit_channel,
             update_sources,
             tray_selector_mode,
             always_on_top,
@@ -144,6 +149,7 @@ impl TryFrom<NyanpasuAppConfigPatch> for SystemSettingsPatch {
             tray_left_click_action,
             tray_normal_icon_tone,
             network_statistic_widget,
+            network_statistic_widget_style,
             network_statistic_widget_logo,
             traffic_retention,
             enable_local_ip_probe,
@@ -263,13 +269,14 @@ mod tests {
             ("update_sources", json!([])),
             ("stun_servers", json!([])),
             ("release_channel", json!(null)),
+            ("nightly_exit_channel", json!(null)),
             ("window_close", json!({"global": "hide"})),
             ("section_open", json!({"global": "last"})),
         ]);
         fields
     }
 
-    const REFUSED: [&str; 45] = [
+    const REFUSED: [&str; 47] = [
         "hotkeys",
         "enable_service_mode",
         "enable_activity_notifications",
@@ -291,6 +298,7 @@ mod tests {
         "theme_variant",
         "theme_contrast_level",
         "theme_spec_version",
+        "hotkey_toast",
         "default_latency_test",
         "default_latency_timeout_ms",
         "enable_builtin_enhanced",
@@ -300,6 +308,7 @@ mod tests {
         "enable_auto_check_update",
         "enable_auto_download_update",
         "release_channel",
+        "nightly_exit_channel",
         "update_sources",
         "tray_selector_mode",
         "always_on_top",
@@ -351,6 +360,7 @@ mod tests {
             if ![
                 "theme_color",
                 "release_channel",
+                "nightly_exit_channel",
                 "window_close",
                 "section_open",
             ]

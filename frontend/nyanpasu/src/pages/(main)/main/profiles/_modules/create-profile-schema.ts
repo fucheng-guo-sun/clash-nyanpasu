@@ -1,5 +1,6 @@
 import z from 'zod'
 import { definitionOf as importDefinitionOf } from '@/components/profile-import/import-kind'
+import { subscriptionUrlSchema } from '@/components/profile-import/subscription-url-schema'
 import { m } from '@/paraglide/messages'
 import { formatDate } from '@/utils/date'
 import { ProfileTemplate } from '@nyanpasu/query'
@@ -9,7 +10,6 @@ import {
   type ProfileSource_Deserialize,
 } from '@nyanpasu/rpc/types'
 import { ProfileType } from './consts'
-import { subscriptionUrlSchema } from './subscription-url-schema'
 
 export const CONFIG_KINDS = ['file', 'composition'] as const
 
@@ -69,6 +69,23 @@ export const formSchema = z
           message: url.error.issues[0].message,
         })
       }
+    }
+
+    // A picker cannot be relied on to narrow the choice.
+    const extensions = ACCEPT_EXTENSIONS[data.kind]
+    const fileName = data.fileName?.toLowerCase()
+    if (
+      data.source === 'local' &&
+      fileName &&
+      !extensions.some((extension) => fileName.endsWith(extension))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fileName'],
+        message: m.profile_import_local_file_type_label({
+          types: extensions.join(', '),
+        }),
+      })
     }
 
     if (data.source === 'external' && !data.externalPath) {

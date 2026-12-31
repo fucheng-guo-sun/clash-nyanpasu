@@ -59,10 +59,8 @@ test('the app document template has no inline script and the build keeps the pie
     path.join(WORKSPACE_ROOT, 'frontend', 'nyanpasu', 'index.html'),
     'utf8',
   )
-  // `injectScript` is empty outside development builds.
-  const rendered = template.replace('<%- injectScript %>', '')
-  assert.deepEqual(inlineScripts(rendered), [])
-  assert.doesNotMatch(rendered, /matchMedia/)
+  assert.deepEqual(inlineScripts(template), [])
+  assert.doesNotMatch(template, /matchMedia|react-scan/)
 
   const viteConfig = await readFile(
     path.join(WORKSPACE_ROOT, 'frontend', 'nyanpasu', 'vite.config.ts'),
@@ -101,6 +99,9 @@ test(
     const packed = await readFile(path.join(dist, 'index.html.gz'))
     assert.equal(gunzipSync(packed).toString('utf8'), html)
     assert.deepEqual(inlineScripts(html), [])
+    assert.doesNotMatch(html, /react-scan/)
+    assert.match(html, /<title>Clash Nyanpasu<\/title>/)
+    assert.match(html, /src="\/assets\/polyfills-[^"]+\.js"/)
     assert.doesNotMatch(html, /<base\b/i)
     assert.match(html, /<script type="module" crossorigin src="\/assets\//)
   },
@@ -111,7 +112,6 @@ test('LuCI scripts keep their semicolons so the package-time jsmin pass cannot m
   const files = [
     'nyanpasu/embed.js',
     'nyanpasu/rpc.js',
-    'view/nyanpasu/access.js',
     'view/nyanpasu/overview.js',
     'view/nyanpasu/system.js',
   ].map((file) => path.join(resources, file))
@@ -137,7 +137,6 @@ test('every translatable LuCI string has a Simplified Chinese translation', asyn
   const files = [
     'nyanpasu/embed.js',
     'nyanpasu/rpc.js',
-    'view/nyanpasu/access.js',
     'view/nyanpasu/overview.js',
     'view/nyanpasu/system.js',
   ]
@@ -190,10 +189,7 @@ test('the LuCI app registers one ACL-gated function node and the write-only RPC 
   assert.deepEqual(read.ubus.nyanpasu, [
     'service_status',
     'core_status',
-    'remote_status',
-    'tls_info',
     'net_diagnostics',
-    'list_local_networks',
   ])
   for (const method of [
     'rpc_call',
@@ -207,17 +203,12 @@ test('the LuCI app registers one ACL-gated function node and the write-only RPC 
   }
 })
 
-test('the package declares the web UI dependency and a default-off plaintext switch', async () => {
+test('the package declares the web UI dependency', async () => {
   const makefile = await readFile(path.join(APP_ROOT, 'Makefile'), 'utf8')
   assert.match(
     makefile,
     /^LUCI_DEPENDS:=\+nyanpasu \+luci-base \+nyanpasu-webui$/m,
   )
-  const config = await readFile(
-    path.join(WORKSPACE_ROOT, 'openwrt/nyanpasu/files/nyanpasu.config'),
-    'utf8',
-  )
-  assert.match(config, /^\toption allow_insecure_http_embed '0'$/m)
 })
 
 test('the document endpoint source keeps the CSP, header and rewrite contract', async () => {
@@ -265,7 +256,6 @@ const scope = {
 	http: {
 		status: (code, message) => { sent.status = code; },
 		header: (name, value) => { sent.headers[lc(name)] = value; },
-		getenv: (name) => scenario.env?.[name]
 	},
 	ctx: { authsession: scenario.sid },
 	dispatched: { readonly: scenario.readonly ?? false },
@@ -282,7 +272,6 @@ type DocumentScenario = {
   sid?: string
   readonly?: boolean
   access?: { access: boolean }
-  env?: Record<string, string>
   uci?: Record<string, string>
 }
 
@@ -352,11 +341,7 @@ test(
   ucodeTest,
   async () => {
     await withTemporaryDirectory(async (directory) => {
-      const { sent, body } = await serveDocument(
-        directory,
-        { env: { HTTPS: 'on' } },
-        BUILT_DOCUMENT,
-      )
+      const { sent, body } = await serveDocument(directory, {}, BUILT_DOCUMENT)
       assert.equal(sent.status, 200)
       assert.deepEqual(sent.headers, {
         'content-type': 'text/html; charset=utf-8',
@@ -405,7 +390,7 @@ test(
       ]) {
         const { body } = await serveDocument(
           directory,
-          { env: { HTTPS: 'on' } },
+          {},
           `<head>${base}</head>`,
         )
         assert.doesNotMatch(body, /<base/i, base)
@@ -427,7 +412,7 @@ test(
       for (const [name, scenario] of denied) {
         const { sent, body } = await serveDocument(
           directory,
-          { env: { HTTPS: 'on' }, ...scenario },
+          scenario,
           BUILT_DOCUMENT,
         )
         assert.equal(sent.status, 403, name)
@@ -438,44 +423,11 @@ test(
 )
 
 test(
-  'the document endpoint refuses plain HTTP unless the UCI switch is on',
-  ucodeTest,
-  async () => {
-    await withTemporaryDirectory(async (directory) => {
-      const refused = await serveDocument(directory, {}, BUILT_DOCUMENT)
-      assert.equal(refused.sent.status, 403)
-      assert.match(refused.body, /allow_insecure_http_embed/)
-
-      const flagOff = await serveDocument(
-        directory,
-        { uci: { allow_insecure_http_embed: '0' } },
-        BUILT_DOCUMENT,
-      )
-      assert.equal(flagOff.sent.status, 403)
-
-      const allowed = await serveDocument(
-        directory,
-        { uci: { allow_insecure_http_embed: '1' } },
-        BUILT_DOCUMENT,
-      )
-      assert.equal(allowed.sent.status, 200)
-
-      const https = await serveDocument(
-        directory,
-        { env: { HTTPS: 'ON' } },
-        BUILT_DOCUMENT,
-      )
-      assert.equal(https.sent.status, 200)
-    })
-  },
-)
-
-test(
   'the document endpoint answers 503 when the web UI is not installed',
   ucodeTest,
   async () => {
     await withTemporaryDirectory(async (directory) => {
-      const { sent } = await serveDocument(directory, { env: { HTTPS: 'on' } })
+      const { sent } = await serveDocument(directory, {})
       assert.equal(sent.status, 503)
     })
   },

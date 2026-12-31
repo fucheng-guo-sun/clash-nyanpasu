@@ -2,6 +2,9 @@ import { join } from 'node:path'
 import { cleanTargetCommand } from './artifacts/clean-target.ts'
 import { storagePreflightCommand } from './artifacts/storage-preflight.ts'
 import { changedPartsCommand } from './ci/changed-parts.ts'
+import { mockFreeDistCommand } from './frontend/mock-free-dist.ts'
+import { generateThemeWasmCommand } from './generate/theme-wasm/generate-theme-wasm.ts'
+import { webDemoCommand } from './release/web-demo.ts'
 import {
   CliUsageError,
   createCliRouter,
@@ -118,6 +121,11 @@ export const OPS_GROUPS: readonly RouterGroup[] = [
         'Check frontend workspace package exports and dependency boundaries',
         'frontend/main.ts',
       ),
+      {
+        kind: 'command',
+        name: 'mock-free-dist',
+        command: mockFreeDistCommand,
+      },
       script(
         'credits',
         'Check that open source credits are current and license-compliant',
@@ -177,6 +185,11 @@ export const OPS_GROUPS: readonly RouterGroup[] = [
         'Render bundled cat tray icons from frontend logo SVGs',
         'generate/tray-icons/generate-tray-icons.ts',
       ),
+      {
+        kind: 'command',
+        name: 'theme-wasm',
+        command: generateThemeWasmCommand,
+      },
       script(
         'manifest',
         'Resolve and write latest core versions to the version manifest',
@@ -207,6 +220,11 @@ export const OPS_GROUPS: readonly RouterGroup[] = [
         'publish',
         'Bump monorepo versions for a release',
         'release/publish.ts',
+      ),
+      script(
+        'android-mobile-core',
+        'Place mihomo in the Android app as its bundled core',
+        'android/mobile-core.ts',
       ),
       script(
         'portable',
@@ -263,6 +281,11 @@ export const OPS_GROUPS: readonly RouterGroup[] = [
         'Build, GPG-sign, and publish APT and RPM repositories to repo.nyanpasu.org',
         'release/linux-repo.ts',
       ),
+      {
+        kind: 'command',
+        name: 'web-demo',
+        command: webDemoCommand,
+      },
     ],
   },
   {

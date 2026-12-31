@@ -253,7 +253,9 @@ lifecycle completion and proxy-cache notifications, even for reads that refresh
 that cache. These presentation effects remain optional. Native admission errors
 name the unavailable shell command; HTTP retains its existing rejection message.
 The composition root explicitly supplies `ServerInfo` and available capabilities;
-metadata describes availability, not authorization or elevation consent. The shared
+metadata describes availability, not authorization or elevation consent. `ServerInfo.host` names
+the managed system (`openwrt`, or `generic` when absent), so a client can leave out features that
+host does not have. The shared
 authorization slice (part of design Layer 05) adds `rpc_describe` as the
 fourteenth reviewed production local command (and on Desktop/HTTP) and enforces
 fail-closed admission in `nyanpasu-rpc::permission::Authority`: authentication resolution (and
@@ -287,9 +289,9 @@ the persisted settings say. The desktop window and the same-user local socket ar
 a launch-code session is `admin`; a token, and every browser session opened with it, holds the
 token's grant. Unauthenticated HTML document `GET` requests redirect
 (`302`) to the CSP-locked `/login` page; `GET /?code=...` exchanges a 60-second single-use
-launch code for a session cookie (`303 /`); `POST /bridge/login` (JSON `{ token }`) creates a
-token-backed browser session; and `POST /bridge/logout` revokes the session and clears the
-cookie (`Max-Age=0`). `PrincipalStreams` watches `AuthRevocation` (and cancels all active
+launch code for a session cookie and a page that opens `/`; `POST /bridge/login` (JSON
+`{ token }`) creates a token-backed browser session; and `POST /bridge/logout` revokes the session
+and clears the cookie (`Max-Age=0`). `PrincipalStreams` watches `AuthRevocation` (and cancels all active
 streams if the receiver lags or closes) so active SSE and `Frontend::Dev` WebSocket streams
 terminate on token/session revocation or expiry. `RpcOwner::http` derives from
 `principal.audit_label()` and the validated `X-Nyanpasu-Client-Id` header (or `?client_id=`

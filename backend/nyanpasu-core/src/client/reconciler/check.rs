@@ -90,8 +90,7 @@ impl CandidateCheck {
     }
 }
 
-/// A candidate the core accepted, kept only if its source then fails to
-/// commit it.
+/// A candidate its source may commit, kept only if the source then fails to.
 struct Prechecked {
     candidates: Arc<CandidateStore>,
     candidate: CandidateEvidence,
@@ -124,13 +123,13 @@ impl RuntimeGate for CandidateCheck {
                     .capture_inputs(app, clash, candidate.clone())
                     .await
             }
-            _ => {
-                self.preparation
-                    .capture_committed_inputs(app, clash)
-                    .await
-                    .1
-            }
-        };
+            _ => self
+                .preparation
+                .capture_committed_inputs(app, clash)
+                .await
+                .map(|(_, inputs)| inputs),
+        }
+        .map_err(Arc::new)?;
         for (path, content) in candidate.staged {
             inputs.content.0.insert(path, Ok(content));
         }
@@ -140,7 +139,18 @@ impl RuntimeGate for CandidateCheck {
                 return Err(Arc::new(self.keep(error, candidate, source).await));
             }
         };
-        let failure = match self.preparation.core_spec(&prepared.snapshot.target_core) {
+        let target_core = prepared.snapshot.target_core;
+        let failure = match self.preparation.core_spec(&target_core) {
+            // The committed core is not installed yet, so nothing can judge the candidate.
+            // Refusing it would keep a new host from being configured before its first core
+            // download. The workflow is not told that it was checked.
+            Err(_) if target_core == self.application.load().state.core => {
+                return Ok(CheckPass::new(Prechecked {
+                    candidates: self.candidates.clone(),
+                    candidate: CandidateEvidence::of_snapshot(&prepared.snapshot)
+                        .from_source(source),
+                }));
+            }
             Err(source) => RuntimeError::ResolveCoreBinary {
                 source,
                 candidate_snapshot_id: None,

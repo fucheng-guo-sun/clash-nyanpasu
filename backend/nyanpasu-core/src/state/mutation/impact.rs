@@ -456,6 +456,16 @@ mod tests {
                 owners: &[EffectKind::Widget],
             },
             AppCase {
+                field: "network_statistic_widget_style",
+                mutate: |app| {
+                    app.network_statistic_widget_style =
+                        nyanpasu_config::application::StatisticWidgetStyle::Curve
+                },
+                impact: false,
+                // The widget is off here; only a shown one changes its style.
+                owners: &[],
+            },
+            AppCase {
                 field: "network_statistic_widget_logo",
                 mutate: |app| {
                     app.network_statistic_widget_logo.source =
@@ -551,6 +561,12 @@ mod tests {
                 owners: &[],
             },
             AppCase {
+                field: "hotkey_toast",
+                mutate: |app| app.hotkey_toast = false,
+                impact: false,
+                owners: &[],
+            },
+            AppCase {
                 field: "traffic_retention",
                 mutate: |app| {
                     app.traffic_retention = nyanpasu_config::application::TrafficRetention::Forever
@@ -561,6 +577,12 @@ mod tests {
             AppCase {
                 field: "release_channel",
                 mutate: |app| app.release_channel = Some(ReleaseChannel::Beta),
+                impact: false,
+                owners: &[],
+            },
+            AppCase {
+                field: "nightly_exit_channel",
+                mutate: |app| app.nightly_exit_channel = Some(ReleaseChannel::Beta),
                 impact: false,
                 owners: &[],
             },

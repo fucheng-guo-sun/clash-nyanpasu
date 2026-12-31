@@ -4,7 +4,7 @@
 'require uci';
 'require nyanpasu.rpc as nrpc';
 
-const GEODATA_FILES = ['geoip.dat', 'geosite.dat', 'country.mmdb'];
+const GEODATA_FILES = ['Country.mmdb', 'geosite.dat'];
 
 return view.extend({
   load: function () {
@@ -83,25 +83,17 @@ return view.extend({
 
     s = m.section(form.NamedSection, 'main', 'nyanpasu', _('Files'));
 
-    o = s.option(
-      form.Value,
-      'core_bin',
-      _('Core program'),
-      svc.core_bin_present
-        ? _('Found.')
-        : _('Not found. Install the mihomo package or set another path.'),
-    );
-    o.default = '/usr/bin/mihomo';
+    o = s.option(form.DummyValue, '_core', _('Core program'));
+    o.cfgvalue = function () {
+      return svc.core || _('Not found. Download a core in the app.');
+    };
 
-    o = s.option(
-      form.Value,
-      'geodata_dir',
-      _('Geodata directory'),
-      missingGeodata.length
+    o = s.option(form.DummyValue, '_geodata', _('Geodata'));
+    o.cfgvalue = function () {
+      return missingGeodata.length
         ? _('Missing files: %s').format(missingGeodata.join(', '))
-        : _('All files found.'),
-    );
-    o.default = '/usr/share/nyanpasu/geodata';
+        : _('All files found.');
+    };
 
     o = s.option(
       form.ListValue,
@@ -121,28 +113,6 @@ return view.extend({
     );
     o.placeholder = 'router.lan';
     o.optional = true;
-
-    s = m.section(form.NamedSection, 'main', 'nyanpasu', _('Security'));
-
-    o = s.option(
-      form.Flag,
-      'scripts_enabled',
-      _('Allow transform scripts'),
-      _('Run JavaScript and Lua from profiles in a sandbox.'),
-    );
-    o.default = '0';
-    o.rmempty = false;
-
-    o = s.option(
-      form.Flag,
-      'allow_insecure_http_embed',
-      _('Allow opening the app over HTTP'),
-      _(
-        'For testing only. Your LuCI session and subscription links are sent unencrypted.',
-      ),
-    );
-    o.default = '0';
-    o.rmempty = false;
 
     return m.render();
   },

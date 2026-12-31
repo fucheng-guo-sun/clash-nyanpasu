@@ -1340,8 +1340,9 @@ export type EffectKind =
   | 'system_proxy'
   | 'proxy_guard'
   | 'hotkeys'
-  | 'widget'
+  /**  Before the widget, so one that starts has its logo from the first frame. */
   | 'widget_logo'
+  | 'widget'
   | 'tray'
 
 export type EndpointConnectivity =
@@ -2178,6 +2179,8 @@ export type SyncBlockedReason =
   | { kind: 'not_utf8' }
   | { kind: 'unportable_name' }
   | { kind: 'case_collision' }
+  /**  The local file is larger than any object a vault holds. */
+  | { kind: 'too_large' }
   /**
    *  The core refused this exact candidate. It is not retried until either
    *  side's content changes or the user retries explicitly.

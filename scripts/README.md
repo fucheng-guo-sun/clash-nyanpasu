@@ -60,6 +60,7 @@ pnpm run ops test release/windows-bundle
 | `ops check architecture-report`            | Print the architecture migration report                                                                               |
 | `ops check backend-boundaries`             | Reject GUI, Tauri and reverse platform dependencies in neutral backend crates                                         |
 | `ops check frontend-boundaries`            | Check frontend workspace package exports and dependency boundaries                                                    |
+| `ops check mock-free-dist`                 | Verify production frontend dist contains no mock backend marker or WebAssembly assets                                 |
 | `ops check credits`                        | Check that every shipped dependency and component is credited under an accepted license                               |
 | `ops check script-types`                   | Check that the generated script editor types are current and match the builtin module versions the engine embeds      |
 | `ops check tray-icons`                     | Check that the bundled cat tray icons match their logo SVGs                                                           |
@@ -70,6 +71,7 @@ pnpm run ops test release/windows-bundle
 | `ops gen script-types`                     | Generate the script editor's `ClashConfig` types, `nyan:` module declarations and Lua docs                            |
 | `ops gen credits`                          | Generate the open source credits the about page lists                                                                 |
 | `ops gen tray-icons`                       | Render the bundled cat tray icons from the frontend logo SVGs                                                         |
+| `ops gen theme-wasm`                       | Build the theme generator as WebAssembly into `frontend/theme/wasm/`                                                  |
 | `ops gen manifest`                         | Resolve and write the latest core versions to the version manifest                                                    |
 | `ops release prepare`                      | Prepare the Tauri configuration for a release build                                                                   |
 | `ops release prepare-nightly`              | Prepare the Tauri configuration for a nightly build                                                                   |
@@ -86,6 +88,7 @@ pnpm run ops test release/windows-bundle
 | `ops release winget-publish`               | Generate WinGet 1.10.0 manifests for a stable or versioned prerelease tag and optionally open a `winget-pkgs` PR      |
 | `ops release homebrew-tap`                 | Generate and optionally publish stable or nightly Homebrew Casks to `libnyanpasu/homebrew-tap`                        |
 | `ops release linux-repo`                   | Build, GPG-sign, and optionally publish APT and RPM repositories for `stable`, `beta`, or `nightly` releases          |
+| `ops release web-demo`                     | Snapshot, prune, delete, and assemble multi-version Web Demo and Theme Studio GitHub Pages deployments                |
 | `ops storage preflight`                    | Check mirror configuration, archive authentication/database and SFTP connectivity without uploading                   |
 | `ops storage prepare-manifest`             | Hash finalized target artifacts into an archive and mirror manifest                                                   |
 | `ops storage prepare-central`              | Validate all six downloaded build targets and hash centralized publication inventories                                |

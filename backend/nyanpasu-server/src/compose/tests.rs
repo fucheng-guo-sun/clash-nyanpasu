@@ -414,6 +414,10 @@ async fn server_composes_without_presentation_capabilities() {
         executable: std::env::current_exe().unwrap(),
         logger: Arc::new(MockLoggerRefresher::new()),
         jobs_capture: nyanpasu_core::client::jobs::capture(),
+        events: nyanpasu_rpc::events::EventBus::new(),
+        server_info: nyanpasu_rpc_protocol::ServerInfo::headless(env!("CARGO_PKG_VERSION")),
+        shell_capabilities: Vec::new(),
+        enable_http_server: true,
         frontend: None,
         traffic_db: super::TrafficDbMode::Memory,
         min_tls_clock_unix_ms: None,
@@ -425,7 +429,6 @@ async fn server_composes_without_presentation_capabilities() {
         host_profile: super::HostProfile::Standard,
         announced_host: None,
         http_port: None,
-        scripts_enabled: true,
     })
     .await
     .unwrap();
@@ -539,45 +542,6 @@ fn openwrt_bootstrap_schema_revision_matches_application_migration() {
     );
 }
 
-#[test]
-fn disabled_script_runner_rejects_js_and_lua_operations() {
-    use nyanpasu_config::{
-        profile::ScriptRuntime,
-        runtime::{executor::ScriptRunner as _, value::ConfigValue},
-    };
-    let runner = super::DisabledScriptRunner;
-    let context = nyanpasu_config::runtime::executor::ScriptExecutionContext::builtin(None);
-    let mut logs = Vec::new();
-    assert!(
-        runner
-            .run(
-                ScriptRuntime::JavaScript,
-                "export default (c) => c",
-                &ConfigValue::Null,
-                &context,
-                &mut logs
-            )
-            .is_err()
-    );
-    assert!(
-        runner
-            .run(
-                ScriptRuntime::Lua,
-                "return config",
-                &ConfigValue::Null,
-                &context,
-                &mut logs
-            )
-            .is_err()
-    );
-    assert!(
-        runner
-            .eval_item_predicate("true", &ConfigValue::Null)
-            .is_err()
-    );
-    assert!(runner.eval_item_expr("1", &ConfigValue::Null).is_err());
-}
-
 #[tokio::test]
 async fn openwrt_host_profile_cold_boots_and_enforces_http_allowlist() {
     let dir = tempfile::tempdir().unwrap();
@@ -591,6 +555,11 @@ async fn openwrt_host_profile_cold_boots_and_enforces_http_allowlist() {
         executable: std::env::current_exe().unwrap(),
         logger: Arc::new(MockLoggerRefresher::new()),
         jobs_capture: nyanpasu_core::client::jobs::capture(),
+        events: nyanpasu_rpc::events::EventBus::new(),
+        server_info: nyanpasu_rpc_protocol::ServerInfo::headless(env!("CARGO_PKG_VERSION"))
+            .with_host(super::HostProfile::OpenWrt.into()),
+        shell_capabilities: Vec::new(),
+        enable_http_server: true,
         frontend: None,
         traffic_db: super::TrafficDbMode::Off,
         min_tls_clock_unix_ms: Some(
@@ -604,7 +573,6 @@ async fn openwrt_host_profile_cold_boots_and_enforces_http_allowlist() {
         host_profile: super::HostProfile::OpenWrt,
         announced_host: Some("openwrt.lan".into()),
         http_port: Some(7899),
-        scripts_enabled: false,
     })
     .await
     .unwrap();
@@ -615,6 +583,7 @@ async fn openwrt_host_profile_cold_boots_and_enforces_http_allowlist() {
     let app = server.client().get_app_config().await.unwrap();
     assert!(!app.remote_access.http.enabled);
     assert!(app.remote_access.local_socket.enabled);
+    assert!(app.enable_builtin_enhanced);
     assert_eq!(app.remote_access.http.port, Some(7899));
     assert_eq!(
         app.remote_access.http.tls,
@@ -741,6 +710,10 @@ async fn openwrt_host_profile_cold_boots_and_enforces_http_allowlist() {
             .find(|c| c.name == name)
             .is_some_and(|c| c.allowed)
     };
+    assert_eq!(
+        http_desc.server.host,
+        nyanpasu_rpc_protocol::ServerHost::OpenWrt
+    );
     assert!(http_allowed("get_proxies"));
     assert!(http_allowed("get_app_settings"));
     for denied in [
@@ -786,6 +759,11 @@ async fn openwrt_host_profile_cold_boots_and_enforces_http_allowlist() {
         executable: std::env::current_exe().unwrap(),
         logger: Arc::new(MockLoggerRefresher::new()),
         jobs_capture: nyanpasu_core::client::jobs::capture(),
+        events: nyanpasu_rpc::events::EventBus::new(),
+        server_info: nyanpasu_rpc_protocol::ServerInfo::headless(env!("CARGO_PKG_VERSION"))
+            .with_host(super::HostProfile::OpenWrt.into()),
+        shell_capabilities: Vec::new(),
+        enable_http_server: true,
         frontend: None,
         traffic_db: super::TrafficDbMode::Off,
         min_tls_clock_unix_ms: Some(
@@ -799,7 +777,6 @@ async fn openwrt_host_profile_cold_boots_and_enforces_http_allowlist() {
         host_profile: super::HostProfile::OpenWrt,
         announced_host: Some("openwrt.lan".into()),
         http_port: Some(8999),
-        scripts_enabled: false,
     })
     .await
     .unwrap();

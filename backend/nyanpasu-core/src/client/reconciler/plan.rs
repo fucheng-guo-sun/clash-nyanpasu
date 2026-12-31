@@ -1,9 +1,9 @@
 //! Pure decisions over committed targets, runtime observations, and prior attempts.
-use std::{ffi::OsStr, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 use nyanpasu_core_manager::CoreError;
 use nyanpasu_ipc::{
-    api::status::{ConfigRevisionInfo, CoreStateDetail, StatusResBody},
+    api::status::{ConfigRevisionInfo, CoreStateDetail},
     types::ServiceStatus,
 };
 use nyanpasu_runtime_values::{
@@ -96,6 +96,8 @@ pub(super) struct Attempt {
     pub target: String,
     pub host: ExecutionHost,
     pub outcome: AttemptOutcome,
+    /// The selected core is not installed, which no other host would change.
+    pub binary_missing: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -186,8 +188,10 @@ pub(super) fn plan(facts: &Facts) -> Step {
     let failed = matches!(facts.core, CoreFact::Stopped { failed: true });
     if facts.owner == ExecutionHost::Service
         && matches!(facts.core, CoreFact::Stopped { .. })
-        && previous
-            .is_some_and(|attempt| matches!(attempt.outcome, AttemptOutcome::Refused(_)) || failed)
+        && previous.is_some_and(|attempt| {
+            !attempt.binary_missing
+                && (matches!(attempt.outcome, AttemptOutcome::Refused(_)) || failed)
+        })
     {
         return Step::FallBackToLocal;
     }
@@ -250,7 +254,9 @@ impl ServiceEvidence {
             (ServiceStatus::Running, None) => Self::Unreadable { phase },
             (ServiceStatus::Running, Some(server)) => match &server.core_infos.detail {
                 Some(CoreStateDetail::Stopped { .. }) => Self::CoreStopped { ready, phase },
-                Some(_) if !serves_instance(server, instance_config_dir) => {
+                Some(_)
+                    if !crate::service::compat::serves_instance(server, instance_config_dir) =>
+                {
                     Self::ForeignCore { ready, phase }
                 }
                 Some(_) => Self::CoreRunning {
@@ -273,19 +279,6 @@ impl ServiceEvidence {
             | Self::Unreadable { phase } => *phase,
         }
     }
-}
-
-/// Whether the daemon was installed for this instance. Every instance of the
-/// app reaches the same daemon, but each installs it with its own config dir,
-/// which the daemon reports back; a dev build next to a release is another
-/// instance. The Unix install passes the dir wrapped in quotes, so those are
-/// not part of the identity.
-pub(super) fn serves_instance(server: &StatusResBody<'_>, instance_config_dir: &Path) -> bool {
-    let reported = server.runtime_infos.nyanpasu_config_dir.as_os_str();
-    reported
-        .to_str()
-        .map_or(reported, |reported| OsStr::new(reported.trim_matches('"')))
-        == instance_config_dir.as_os_str()
 }
 
 /// Who should own the runtime, and what it takes to prove it (§1.3, S2).
@@ -699,13 +692,25 @@ mod tests {
             host: ExecutionHost::Service,
         };
         fallback.attempt = Some(Attempt {
+            binary_missing: false,
             target: fallback.target.clone(),
             host: ExecutionHost::Service,
             outcome: AttemptOutcome::Refused(refusal()),
         });
+        // Another host would not find the missing core either.
+        let mut missing = facts();
+        missing.owner = fallback.owner;
+        missing.desired_host = fallback.desired_host;
+        missing.ownership = fallback.ownership;
+        missing.attempt = fallback.attempt.clone().map(|attempt| Attempt {
+            binary_missing: true,
+            ..attempt
+        });
         cases.push((fallback, "Fallback"));
+        cases.push((missing, "NotInEffect"));
         let mut blocked = facts();
         blocked.attempt = Some(Attempt {
+            binary_missing: false,
             target: blocked.target.clone(),
             host: ExecutionHost::Local,
             outcome: AttemptOutcome::Refused(refusal()),
@@ -748,6 +753,7 @@ mod tests {
                         };
                         facts.core = CoreFact::Stopped { failed: false };
                         facts.attempt = Some(Attempt {
+                            binary_missing: false,
                             target: facts.target.clone(),
                             host: ExecutionHost::Service,
                             outcome: AttemptOutcome::Refused(refusal()),
@@ -785,6 +791,7 @@ mod tests {
                 facts.attempt = match previous {
                     0 => None,
                     _ => Some(Attempt {
+                        binary_missing: false,
                         target: if previous == 3 {
                             "other".into()
                         } else {

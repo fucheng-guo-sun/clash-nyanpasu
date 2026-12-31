@@ -24,8 +24,17 @@ policy routes and the RAM-only dnsmasq fragment it renders from the server's pla
 Without `nyanpasu-tproxy` the router runs proxy-only mode (mixed port, no transparent
 interception).
 
-None of the packages ships a Mihomo binary. Install one at the `core_bin` path
-(`/usr/bin/mihomo` by default) before starting the service.
+None of the packages ships a core. Open the app from LuCI and download one under
+**Settings → Clash → Core Manager**; it is stored in `data_dir`. A core in `/usr/bin`, for
+example from the distribution's `mihomo` package, is used when `data_dir` has none.
+
+The first download also fetches `Country.mmdb` and `geosite.dat` when `data_dir` lacks
+them and the flash has room. The running core works on its own copy below `runtime_dir`,
+so geodata also takes its size once in RAM.
+
+`sysupgrade` keeps the settings, profiles, certificates and databases. It does not keep
+the packages, the cores or the geodata: install the packages again and download the core
+again afterwards.
 
 Releases and targets are listed in `OPENWRT_SDK_MATRIX` in
 `scripts/src/openwrt/matrix.ts`: 24.10 (`.ipk`, not built by CI), 25.12 and 26 snapshot
@@ -136,7 +145,7 @@ uci commit nyanpasu
 /etc/init.d/nyanpasu start
 ```
 
-Open LuCI over HTTPS, go to **Services → Nyanpasu** and choose
+Open LuCI, go to **Services → Nyanpasu** and choose
 **Open Clash Nyanpasu** for the embedded app.
 
 ## Publish the feed
@@ -199,12 +208,9 @@ The service reads `config nyanpasu 'main'` in `/etc/config/nyanpasu`.
 | `enabled`                              | `0`                           | Start the service at boot                                                |
 | `config_dir`, `data_dir`               | `/etc/nyanpasu/{config,data}` | Persistent state on flash                                                |
 | `runtime_dir`, `logs_dir`, `cache_dir` | `/tmp/nyanpasu/…`             | High-churn state in RAM                                                  |
-| `core_bin`                             | `/usr/bin/mihomo`             | Mihomo binary                                                            |
-| `geodata_dir`                          | `/usr/share/nyanpasu/geodata` | Read-only geodata shipped by the distribution                            |
 | `webui_dir`                            | `/usr/share/nyanpasu/webui`   | WebUI assets                                                             |
 | `http_port`                            | `7899`                        | Optional standalone LAN WebUI port (off unless enabled in settings)      |
 | `traffic_db`                           | `off`                         | Traffic statistics database; `off` avoids flash writes                   |
-| `scripts_enabled`                      | `0`                           | Allow profile scripts, run in the sandbox                                |
 | `start_delay`                          | `0`                           | Seconds to wait before starting at boot                                  |
 | `wait_for_wan`                         | `0`                           | Wait for the WAN interface to be up before starting at boot              |
 | `wait_for_wan_timeout`                 | `60`                          | Longest wait for WAN, in seconds; the service starts anyway after it     |
@@ -229,6 +235,14 @@ interface edits them yet; see [Known gaps](#known-gaps).
 
 Management ports (SSH, LuCI HTTP/HTTPS and the LAN WebUI port) are always exempt so a
 bad rule set cannot lock you out of the router.
+
+## Remote access
+
+Open the app from LuCI and go to **Settings → Remote Access** to choose the port and the allowed
+networks, export the root certificate, and manage access tokens and signed-in browsers. The router
+always serves HTTPS with sign-in, and tokens hold the viewer or operator role. **Open WebUI**
+signs a new tab in; it needs a server that local networks can reach. The app
+opened over the LAN cannot change these settings.
 
 ## Troubleshoot
 

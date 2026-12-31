@@ -49,14 +49,18 @@ pub enum ProxiesSelectorMode {
     Submenu,
 }
 
-/// Whether the tray menu uses the system-native menu or the WebView menu.
+/// What draws the tray menu.
 ///
 /// Platform-dependent default: `Webview` on Windows, `Native` elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum TrayMenuMode {
+    /// The system's own menu.
     Native,
     Webview,
+    /// The application's native windows. Wayland gives a client no way to place
+    /// them, so the system's menu stands in there.
+    Slint,
 }
 
 impl Default for TrayMenuMode {
@@ -264,6 +268,11 @@ pub struct NyanpasuAppConfig {
     /// Format: `{function},{key}`.
     pub hotkeys: Vec<String>,
 
+    /// Whether a shortcut shows what it did while the main window is not in
+    /// front.
+    #[serde(default = "default_hotkey_toast")]
+    pub hotkey_toast: bool,
+
     /// 默认的延迟测试连接
     pub default_latency_test: String,
 
@@ -296,6 +305,13 @@ pub struct NyanpasuAppConfig {
     #[patch(attribute(serde(default, with = "::serde_with::rust::double_option")))]
     #[patch(attribute(specta(type = Option<Option<ReleaseChannel>>)))]
     pub release_channel: Option<ReleaseChannel>,
+
+    /// The channel a nightly build follows until a release of it is installed. `None` keeps it
+    /// on Nightly; other builds have nothing to leave.
+    #[serde(default)]
+    #[patch(attribute(serde(default, with = "::serde_with::rust::double_option")))]
+    #[patch(attribute(specta(type = Option<Option<ReleaseChannel>>)))]
+    pub nightly_exit_channel: Option<ReleaseChannel>,
 
     /// Enabled application update package download sources, in priority order.
     #[serde(default = "default_update_sources")]
@@ -332,6 +348,10 @@ pub struct NyanpasuAppConfig {
 
     /// 是否启用网络统计信息浮窗
     pub network_statistic_widget: NetworkStatisticWidgetConfig,
+
+    /// What the network statistic widget looks like
+    #[serde(default)]
+    pub network_statistic_widget_style: StatisticWidgetStyle,
 
     /// Which logo the network statistic widget shows
     #[serde(default)]
@@ -406,6 +426,10 @@ fn default_activity_notifications() -> bool {
     true
 }
 
+fn default_hotkey_toast() -> bool {
+    true
+}
+
 fn default_latency_timeout_ms() -> u64 {
     DEFAULT_LATENCY_TIMEOUT_MS
 }
@@ -431,6 +455,17 @@ pub fn validate_theme_contrast_level(level: f64) -> Result<(), &'static str> {
 
 fn default_max_log_file_size() -> u64 {
     10
+}
+
+impl NyanpasuAppConfig {
+    /// The channel whose releases this install is offered. `installed` is the channel of the
+    /// build, used by configurations that never chose one.
+    #[must_use]
+    pub fn update_channel(&self, installed: ReleaseChannel) -> ReleaseChannel {
+        self.nightly_exit_channel
+            .or(self.release_channel)
+            .unwrap_or(installed)
+    }
 }
 
 impl Default for NyanpasuAppConfig {
@@ -461,6 +496,7 @@ impl Default for NyanpasuAppConfig {
             core: ClashCore::default(),
             core_run_intent: CoreRunIntent::default(),
             hotkeys: Vec::new(),
+            hotkey_toast: default_hotkey_toast(),
             default_latency_test: "http://www.gstatic.com/generate_204".into(),
             default_latency_timeout_ms: default_latency_timeout_ms(),
             enable_builtin_enhanced: true,
@@ -470,6 +506,7 @@ impl Default for NyanpasuAppConfig {
             enable_auto_check_update: true,
             enable_auto_download_update: false,
             release_channel: None,
+            nightly_exit_channel: None,
             update_sources: default_update_sources(),
             tray_selector_mode: ProxiesSelectorMode::default(),
             always_on_top: false,
@@ -479,6 +516,7 @@ impl Default for NyanpasuAppConfig {
             window_close: WindowCloseSettings::default(),
             section_open: SectionOpenSettings::default(),
             network_statistic_widget: NetworkStatisticWidgetConfig::default(),
+            network_statistic_widget_style: StatisticWidgetStyle::default(),
             network_statistic_widget_logo: NetworkStatisticWidgetLogo::default(),
             traffic_retention: TrafficRetention::default(),
             remote_access: RemoteAccessConfig::default(),
@@ -544,6 +582,14 @@ mod patch_tests {
             TrayLeftClickAction::default()
         );
         assert_eq!(config.tray_normal_icon_tone, TrayNormalIconTone::Auto);
+    }
+
+    #[test]
+    fn hotkey_toast_is_on_for_older_configs() {
+        let mut value = serde_json::to_value(NyanpasuAppConfig::default()).unwrap();
+        value.as_object_mut().unwrap().remove("hotkey_toast");
+        let config: NyanpasuAppConfig = serde_json::from_value(value).unwrap();
+        assert!(config.hotkey_toast);
     }
 
     #[test]
@@ -861,16 +907,19 @@ mod patch_tests {
     }
 
     #[test]
-    fn widget_logo_defaults_for_existing_configurations() {
+    fn widget_looks_default_for_existing_configurations() {
         let mut value = serde_json::to_value(NyanpasuAppConfig::default()).unwrap();
-        value
-            .as_object_mut()
-            .unwrap()
-            .remove("network_statistic_widget_logo");
+        let settings = value.as_object_mut().unwrap();
+        settings.remove("network_statistic_widget_logo");
+        settings.remove("network_statistic_widget_style");
         let config: NyanpasuAppConfig = serde_json::from_value(value).unwrap();
         assert_eq!(
             config.network_statistic_widget_logo,
             NetworkStatisticWidgetLogo::default()
+        );
+        assert_eq!(
+            config.network_statistic_widget_style,
+            StatisticWidgetStyle::Numbers
         );
     }
 

@@ -426,6 +426,19 @@ async fn asynchronous_failure_is_status_and_never_cancels_source() {
             .await
             .unwrap();
         assert!(result.degradations().is_empty());
+        let failure = client
+            .settled_effect_failure(EffectKind::Locale)
+            .await
+            .unwrap();
+        assert!(failure.is_some(), "the caller learns what did not follow");
+        assert_eq!(
+            client
+                .settled_effect_failure(EffectKind::AutoLaunch)
+                .await
+                .unwrap(),
+            None,
+            "nothing asked for it"
+        );
         let status = wait(&client.inner.effects, |s| {
             s.effects
                 .iter()
@@ -524,6 +537,31 @@ async fn rejected_source_never_dispatches() {
         client.wait_shutdown().await;
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn choosing_a_channel_on_nightly_records_where_to_leave_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut args = test_client_args_with_endpoint(
+        &dir,
+        TestControlEndpoint::succeeding(),
+        crate::client::test_support::profile_test_adapters(&dir),
+    )
+    .await;
+    args.bundle_metadata.release_channel = ReleaseChannel::Nightly;
+    let client = NyanpasuClient::try_new(args).await.unwrap();
+    for (chosen, exit) in [
+        (ReleaseChannel::Beta, Some(ReleaseChannel::Beta)),
+        (ReleaseChannel::Nightly, None),
+    ] {
+        client.set_release_channel(chosen).await.unwrap();
+        let state = client.get_app_config().await.unwrap();
+        assert_eq!(state.release_channel, Some(ReleaseChannel::Nightly));
+        assert_eq!(state.nightly_exit_channel, exit);
+        assert_eq!(client.release_channel().await.unwrap(), chosen);
+    }
+    client.request_shutdown();
+    client.wait_shutdown().await;
 }
 
 /// The clash config and profiles owners hand the effects owner their own
